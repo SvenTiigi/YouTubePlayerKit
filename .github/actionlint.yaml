@@ -1,5 +1,5 @@
-# GitHub-hosted preview label not yet included in actionlint's built-in labels.
-# https://github.com/actions/runner-images/issues/14404
+# GitHub-hosted Xcode 27 label not yet included in actionlint's built-in labels.
+# https://github.com/actions/runner-images/issues/15397
 self-hosted-runner:
   labels:
     - xcode-27

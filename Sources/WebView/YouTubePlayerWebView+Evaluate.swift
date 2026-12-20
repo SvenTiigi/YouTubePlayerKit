@@ -86,19 +86,16 @@ extension YouTubePlayerWebView {
             // Try to evaluate the JavaScript
             javaScriptResponse = try await Self.javaScriptResponse { completion in
                 if awaitingPromise {
-                    self.callAsyncJavaScript(
+                    // The Swift overlay can make iOS 18.5 simulators fail to launch.
+                    // Invoke the public Objective-C method as imported by Swift.
+                    // https://bugs.webkit.org/show_bug.cgi?id=293831
+                    self.__callAsyncJavaScript(
                         "return \(javaScriptContent)",
                         arguments: [:],
-                        in: nil,
-                        in: .page
-                    ) { result in
-                        switch result {
-                        case .success(let value):
-                            completion(value, nil)
-                        case .failure(let error):
-                            completion(nil, error)
-                        }
-                    }
+                        inFrame: nil,
+                        in: .page,
+                        completionHandler: completion
+                    )
                 } else {
                     self.evaluateJavaScript(javaScriptContent, completionHandler: completion)
                 }

@@ -1,0 +1,135 @@
+name: Test YouTubePlayerKit on a simulator
+description: Run the hosted package tests on an Apple simulator and retain raw diagnostics.
+
+inputs:
+  xcode:
+    description: Installed Xcode version. Omit to use the runner image's default Xcode.
+    required: false
+    default: ""
+  platform:
+    description: Simulator platform name accepted by xcodebuild.
+    required: true
+  runtime:
+    description: Simulator runtime prefix, including the OS family and major version.
+    required: true
+  device:
+    description: Installed simulator device name.
+    required: true
+  check-webkit-linkage:
+    description: Reject a dependency on the WebKit Swift overlay for the iOS 18.5 runner.
+    required: false
+    default: "false"
+  artifact-name:
+    description: Unique artifact name for this job.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Record toolchain and select simulator
+      id: simulator
+      shell: bash
+      env:
+        XCODE_VERSION: ${{ inputs.xcode }}
+        RUNTIME_PREFIX: ${{ inputs.runtime }}
+        DEVICE_NAME: ${{ inputs.device }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/test-logs"
+        if [[ -n "$XCODE_VERSION" ]]; then
+          export DEVELOPER_DIR="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+        fi
+        echo "developer-dir=${DEVELOPER_DIR:-$(xcode-select -p)}" >> "$GITHUB_OUTPUT"
+        {
+          sw_vers
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes
+          xcrun simctl list devices available
+        } | tee "$RUNNER_TEMP/test-logs/environment.log"
+
+        simulator_id="$(xcrun simctl list --json | jq -er \
+          --arg prefix "com.apple.CoreSimulator.SimRuntime.$RUNTIME_PREFIX" --arg name "$DEVICE_NAME" '
+            . as $inventory
+            | [.runtimes[]
+                | select(.isAvailable and (.identifier == $prefix or (.identifier | startswith($prefix + "-"))))
+                | . as $runtime
+                | $inventory.devices[$runtime.identifier][]?
+                | select(.isAvailable and .name == $name)
+                | {version: ($runtime.version | split(".") | map(tonumber)), udid}]
+            | sort_by(.version, .udid)
+            | last // error("No available \($name) for \($prefix)")
+            | .udid')"
+        echo "id=$simulator_id" >> "$GITHUB_OUTPUT"
+    - name: Boot selected simulator
+      shell: bash
+      env:
+        DEVELOPER_DIR: ${{ steps.simulator.outputs.developer-dir }}
+        SIMULATOR_ID: ${{ steps.simulator.outputs.id }}
+      run: |
+        xcrun simctl bootstatus "$SIMULATOR_ID" -b \
+          2>&1 | tee "$RUNNER_TEMP/test-logs/simulator-boot.log"
+    - name: Build test host
+      shell: bash
+      env:
+        DEVELOPER_DIR: ${{ steps.simulator.outputs.developer-dir }}
+        DESTINATION: platform=${{ inputs.platform }},id=${{ steps.simulator.outputs.id }}
+      run: |
+        xcodebuild build-for-testing \
+          -project Example/Example.xcodeproj \
+          -scheme YouTubePlayerKitTests \
+          -destination "$DESTINATION" \
+          -destination-timeout 120 \
+          -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+          CODE_SIGNING_ALLOWED=NO \
+          2>&1 | tee "$RUNNER_TEMP/test-logs/build.log" | xcbeautify --renderer github-actions
+    - name: Verify iOS 18.5 WebKit linkage
+      if: ${{ inputs.check-webkit-linkage == 'true' }}
+      shell: bash
+      env:
+        DEVELOPER_DIR: ${{ steps.simulator.outputs.developer-dir }}
+      run: |
+        # The 18.5 runtime can abort before executing tests if the package links the Swift overlay.
+        shopt -s nullglob
+        products="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/PackageFrameworks"
+        binaries=("$products"/YouTubePlayerKit_*_PackageProduct.framework/YouTubePlayerKit_*_PackageProduct)
+        if (( ${#binaries[@]} == 0 )); then
+          echo "::error::Could not locate the built YouTubePlayerKit test framework"
+          exit 1
+        fi
+        xcrun otool -L "${binaries[@]}" | tee "$RUNNER_TEMP/test-logs/linkage.log"
+        if grep -Fq 'libswiftWebKit.dylib' "$RUNNER_TEMP/test-logs/linkage.log"; then
+          echo "::error::YouTubePlayerKit links libswiftWebKit.dylib, which can prevent the iOS 18.5 test host from starting"
+          exit 1
+        fi
+    - name: Run tests
+      shell: bash
+      env:
+        DEVELOPER_DIR: ${{ steps.simulator.outputs.developer-dir }}
+        DESTINATION: platform=${{ inputs.platform }},id=${{ steps.simulator.outputs.id }}
+      run: |
+        # Keep raw output visible so dyld and test-host startup errors are reported in the job log.
+        xcodebuild test-without-building \
+          -project Example/Example.xcodeproj \
+          -scheme YouTubePlayerKitTests \
+          -destination "$DESTINATION" \
+          -destination-timeout 120 \
+          -parallel-testing-enabled NO \
+          -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+          -resultBundlePath "$RUNNER_TEMP/Tests.xcresult" \
+          2>&1 | tee "$RUNNER_TEMP/test-logs/tests.log"
+        xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Tests.xcresult" \
+          | tee "$RUNNER_TEMP/test-logs/summary.json"
+        if ! jq -e '.passedTests > 0' "$RUNNER_TEMP/test-logs/summary.json" >/dev/null; then
+          echo "::error::The simulator test host ran no passing tests"
+          exit 1
+        fi
+    - name: Upload simulator diagnostics
+      if: ${{ always() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ runner.temp }}/test-logs
+          ${{ runner.temp }}/Tests.xcresult
+        retention-days: 14
+        if-no-files-found: warn

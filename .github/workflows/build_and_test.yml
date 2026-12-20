@@ -23,58 +23,51 @@ concurrency:
 
 jobs:
   iOS:
-    name: iOS ${{ matrix.os }} (Xcode ${{ matrix.xcode }})
+    name: iOS ${{ matrix.os }} (Xcode ${{ matrix.xcode || '27' }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
+          - runner: xcode-27
+            device: iPhone 18 Pro
+            os: "27"
+            runtime: iOS-27
           - runner: macos-26
             xcode: "26.6"
             device: iPhone 17 Pro
             os: "26.5"
+            runtime: iOS-26-5
           - runner: macos-15
             xcode: "16.4"
             device: iPhone 16 Pro
             os: "18.5"
+            runtime: iOS-18-5
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/test-ios
+      - uses: ./.github/actions/test-simulator
         with:
           xcode: ${{ matrix.xcode }}
-          os: ${{ matrix.os }}
+          platform: iOS Simulator
+          runtime: ${{ matrix.runtime }}
           device: ${{ matrix.device }}
-          artifact-name: ios-${{ matrix.os }}-xcode-${{ matrix.xcode }}
-
-  iOS-preview:
-    name: iOS 27 preview (advisory)
-    # Promote to the required iOS matrix once this runner image is stable.
-    # https://github.com/actions/runner-images/issues/14404
-    runs-on: xcode-27
-    continue-on-error: true
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/test-ios
-        with:
-          xcode: "27.0"
-          os: "27.0"
-          device: iPhone 18 Pro
-          artifact-name: ios-27-preview
+          check-webkit-linkage: ${{ matrix.os == '18.5' }}
+          artifact-name: ios-${{ matrix.os }}
 
   macOS:
-    name: macOS ${{ matrix.os }} (Xcode ${{ matrix.xcode }})
+    name: macOS ${{ matrix.os }} (Xcode ${{ matrix.xcode || '27' }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
+          - runner: xcode-27
+            os: "27"
+            coverage: false
           - runner: macos-26
             os: "26"
             xcode: "26.6"
@@ -85,7 +78,7 @@ jobs:
             xcode: "16.2"
             coverage: false
     env:
-      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      DEVELOPER_DIR: ${{ matrix.xcode && format('/Applications/Xcode_{0}.app/Contents/Developer', matrix.xcode) || '' }}
       COLLECT_COVERAGE: ${{ matrix.coverage }}
     steps:
       - uses: actions/checkout@v6
@@ -94,7 +87,8 @@ jobs:
       - name: Record toolchain
         run: |
           mkdir -p "$RUNNER_TEMP/test-logs"
-          xcodebuild -version | tee "$RUNNER_TEMP/test-logs/environment.log"
+          sw_vers | tee "$RUNNER_TEMP/test-logs/environment.log"
+          xcodebuild -version | tee -a "$RUNNER_TEMP/test-logs/environment.log"
           swift --version | tee -a "$RUNNER_TEMP/test-logs/environment.log"
       - name: Build and test
         run: |
@@ -122,45 +116,41 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
-          name: macos-${{ matrix.os }}-xcode-${{ matrix.xcode }}
+          name: macos-${{ matrix.os }}
           path: ${{ runner.temp }}/test-logs
           retention-days: 14
           if-no-files-found: warn
 
   visionOS:
-    name: visionOS build and test compilation
-    runs-on: macos-26
-    timeout-minutes: 20
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    name: visionOS ${{ matrix.os }} (Xcode ${{ matrix.xcode || '27' }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            os: "27"
+            runtime: xrOS-27
+          - runner: macos-26
+            xcode: "26.6"
+            os: "26.5"
+            runtime: xrOS-26-5
+          - runner: macos-15
+            xcode: "16.4"
+            os: "2.5"
+            runtime: xrOS-2-5
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Record toolchain
-        run: |
-          mkdir -p "$RUNNER_TEMP/test-logs"
-          xcodebuild -version | tee "$RUNNER_TEMP/test-logs/environment.log"
-          xcodebuild -showsdks | tee -a "$RUNNER_TEMP/test-logs/environment.log"
-      - name: Build for testing
-        run: |
-          xcodebuild build-for-testing \
-            -scheme YouTubePlayerKit \
-            -destination 'generic/platform=visionOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -resultBundlePath "$RUNNER_TEMP/VisionOS.xcresult" \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/test-logs/build.log" | xcbeautify --renderer github-actions
-      - name: Upload build diagnostics
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/test-simulator
         with:
-          name: visionos-build
-          path: |
-            ${{ runner.temp }}/test-logs
-            ${{ runner.temp }}/VisionOS.xcresult
-          retention-days: 14
-          if-no-files-found: warn
+          xcode: ${{ matrix.xcode }}
+          platform: visionOS Simulator
+          runtime: ${{ matrix.runtime }}
+          device: Apple Vision Pro
+          artifact-name: visionos-${{ matrix.os }}
 
   required-checks:
     # Use this stable name in branch protection instead of individual matrix jobs.
