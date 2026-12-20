@@ -74,6 +74,28 @@ extension YouTubePlayerWebKitTests.CommandTests {
         #expect(try await fixture.value(for: "attempts", as: Int.self) == 2)
     }
 
+    @Test("Invalid playback rates fail before reaching JavaScript")
+    func rejectsInvalidRates() async throws {
+        let fixture = YouTubePlayerTestFixture()
+        try await fixture.waitUntilReady()
+        try await fixture.clearCalls()
+        for value in [Double.nan, .infinity, -.infinity, 0, -1] {
+            let rate = YouTubePlayer.PlaybackRate(value: value)
+            #expect(rate.description.hasSuffix("x"))
+            await #expect(throws: YouTubePlayer.APIError.self) {
+                try await fixture.player.set(playbackRate: rate)
+            }
+        }
+        #expect(try await fixture.calls().isEmpty)
+    }
+
+    @Test("Full screen requests return false when there is no iframe")
+    func handlesMissingIframe() async throws {
+        let fixture = YouTubePlayerTestFixture()
+        try await fixture.waitUntilReady()
+        #expect(try await fixture.player.requestWebFullscreen() == false)
+    }
+
     @Test("Relative seeking combines the current time with the requested duration")
     func seeksRelativeToCurrentTime() async throws {
         let fixture = YouTubePlayerTestFixture()

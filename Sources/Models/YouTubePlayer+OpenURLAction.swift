@@ -51,8 +51,11 @@ public extension YouTubePlayer.OpenURLAction {
     ) async {
         // Check if the url is a YouTube video url and can be loaded
         if let source = YouTubePlayer.Source(url: url),
-           source.videoID != player.source?.videoID,
-           (try? await player.load(source: source)) != nil  {
+           source != player.source,
+           (try? await player.load(
+               source: source,
+               startTime: YouTubePlayer.Parameters(url: url)?.startTime
+           )) != nil {
             // Return out of function as the url is a video
             // which is now loaded in the player
             return

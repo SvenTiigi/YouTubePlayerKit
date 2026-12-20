@@ -88,6 +88,30 @@ struct YouTubePlayerParametersTests {
         #expect(parameters.language == "de")
     }
 
+    @Test(
+        "Shared URLs accept seconds and ordered timestamps",
+        arguments: [
+            ("?t=37s", 37), ("?t=1h02m03s", 3723), ("#t=2m5s", 125),
+            ("?start=12&t=30#t=40", 12), ("?t=-1", nil), ("?t=1s2m", nil),
+            ("?t=18446744073709551615h", nil), ("?t=1m3", nil)
+        ] as [(String, Double?)]
+    )
+    func parsesTimeLinks(
+        suffix: String,
+        expected: Double?
+    ) throws {
+        let parameters = try #require(YouTubePlayer.Parameters(urlString: "https://youtu.be/video" + suffix))
+        #expect(parameters.startTime?.value == expected)
+    }
+
+    @Test("Shared links cannot replace the app's origin")
+    func preservesAppIdentity() throws {
+        let parameters = try #require(YouTubePlayer.Parameters(
+            urlString: "https://youtube.com/watch?v=first&origin=https://example.com"
+        ))
+        #expect(parameters.originURL == YouTubePlayer.Parameters.defaultOriginURL)
+    }
+
     @Test("URLs without player parameters retain the normal defaults")
     func usesDefaultsForURLWithoutQuery() throws {
         let url = try #require(URL(string: "https://youtube.com/watch"))

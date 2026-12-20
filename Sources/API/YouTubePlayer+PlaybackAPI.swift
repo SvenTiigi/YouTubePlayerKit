@@ -352,13 +352,12 @@ public extension YouTubePlayer {
         return try await self.evaluate(
             javaScript: .init(
                 """
-                var iframe = document.querySelector('iframe');
-                var requestFullScreen = iframe.requestFullScreen || iframe.webkitRequestFullScreen;
-                if (requestFullScreen) {
-                    requestFullScreen.bind(iframe)();
-                    return true;
-                }
-                return false;
+                const iframe = document.querySelector('iframe');
+                const request = iframe?.requestFullscreen || iframe?.webkitRequestFullscreen ||
+                    iframe?.requestFullScreen || iframe?.webkitRequestFullScreen;
+                if (typeof request !== 'function') return false;
+                request.call(iframe);
+                return true;
                 """
             )
             .asImmediatelyInvokedFunctionExpression(),
@@ -442,6 +441,9 @@ public extension YouTubePlayer {
     func set(
         playbackRate: PlaybackRate
     ) async throws(APIError) {
+        guard playbackRate.value.isFinite, playbackRate.value > 0 else {
+            throw .init(reason: "The playback rate must be finite and positive.")
+        }
         try await self.evaluate(
             javaScript: .youTubePlayer(
                 functionName: "setPlaybackRate",

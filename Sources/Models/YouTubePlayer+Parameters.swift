@@ -173,20 +173,21 @@ extension YouTubePlayer.Parameters: ExpressibleByURL {
     
     /// Creates a new instance of ``YouTubePlayer/Parameters``
     /// - Parameter url: The URL.
-    /// - Note: Repeated query parameters use the first nonempty value.
+    /// - Note: Repeated query parameters use the first nonempty value. A shared URL cannot
+    /// override the app's origin. Set `originURL` explicitly to customize client identification.
     public init?(
         url: URL
     ) {
-        // Verify query items are available
-        guard let urlComponents = URLComponents(url: url, resolvingAgainstBaseURL: true),
-              let queryItems = urlComponents.queryItems,
-              !queryItems.isEmpty else {
+        guard let urlComponents = URLComponents(url: url, resolvingAgainstBaseURL: true) else {
             // Otherwise initialize with default values
             self.init()
             // Return out of initializer
             return
         }
-        // Map query items to dictionary
+        var queryItems = urlComponents.queryItems ?? []
+        if let fragment = urlComponents.fragment, fragment.hasPrefix("t=") {
+            queryItems.append(.init(name: "t", value: String(fragment.dropFirst(2))))
+        }
         let queryParameters = [String: String](
             queryItems.compactMap { queryItem in
                 guard let value = queryItem.value?.trimmingCharacters(in: .whitespaces),
@@ -213,8 +214,8 @@ extension YouTubePlayer.Parameters: ExpressibleByURL {
         self.init(
             autoPlay: queryParameter(for: .autoPlay).flatMap(Bit.init)?.value,
             loopEnabled: queryParameter(for: .loopEnabled).flatMap(Bit.init)?.value,
-            startTime: queryParameter(for: .startTime).flatMap(Int.init).flatMap { .init(value: .init($0), unit: .seconds) },
-            endTime: queryParameter(for: .endTime).flatMap(Int.init).map { .init(value: .init($0), unit: .seconds) },
+            startTime: queryParameter(for: .startTime).flatMap(Self.timestamp),
+            endTime: queryParameter(for: .endTime).flatMap(Self.timestamp),
             showControls: queryParameter(for: .showControls).flatMap(Bit.init)?.value,
             showFullscreenButton: queryParameter(for: .showFullscreenButton).flatMap(Bit.init)?.value,
             progressBarColor: queryParameter(for: .progressBarColor).flatMap(ProgressBarColor.init),
@@ -223,11 +224,46 @@ extension YouTubePlayer.Parameters: ExpressibleByURL {
             captionLanguage: queryParameter(for: .captionLanguage),
             showCaptions: queryParameter(for: .showCaptions).flatMap(Bit.init)?.value,
             restrictRelatedVideosToSameChannel: queryParameter(for: .restrictRelatedVideosToSameChannel).flatMap(Bit.init).map { !$0.value },
-            originURL: queryParameter(for: .origin).flatMap(URL.init) ?? Self.defaultOriginURL,
             referrerURL: queryParameter(for: .referrer).flatMap(URL.init)
         )
     }
     
+}
+
+// MARK: - URL Timestamps
+
+private extension YouTubePlayer.Parameters {
+
+    /// Parses seconds or an ordered duration such as 1h2m3s without overflowing an integer.
+    static func timestamp(
+        _ value: String
+    ) -> Measurement<UnitDuration>? {
+        var remaining = value[...]
+        var seconds = 0.0
+        if let rawSeconds = UInt(value) {
+            seconds = Double(rawSeconds)
+        } else {
+            let units: [(Character, Double)] = [("h", 3600), ("m", 60), ("s", 1)]
+            for (unit, multiplier) in units {
+                guard let index = remaining.firstIndex(of: unit) else {
+                    continue
+                }
+                guard let amount = UInt(remaining[..<index]) else {
+                    return nil
+                }
+                seconds += Double(amount) * multiplier
+                remaining = remaining[remaining.index(after: index)...]
+            }
+            guard !value.isEmpty, remaining.isEmpty else {
+                return nil
+            }
+        }
+        guard Int(exactly: seconds) != nil else {
+            return nil
+        }
+        return .init(value: seconds, unit: .seconds)
+    }
+
 }
 
 // MARK: - Default Origin URL

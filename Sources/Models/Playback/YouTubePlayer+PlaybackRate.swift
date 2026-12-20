@@ -92,7 +92,10 @@ extension YouTubePlayer.PlaybackRate: CustomStringConvertible {
     
     /// A textual representation of this instance.
     public var description: String {
-        "\(Decimal(self.value))x"
+        guard self.value.isFinite else {
+            return "\(self.value)x"
+        }
+        return "\(Decimal(self.value))x"
     }
     
 }

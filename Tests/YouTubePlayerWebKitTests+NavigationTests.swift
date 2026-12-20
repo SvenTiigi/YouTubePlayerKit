@@ -111,11 +111,16 @@ extension YouTubePlayerWebKitTests.NavigationTests {
         )
         try await fixture.waitUntilReady()
         try await fixture.clearCalls()
-        let url = try #require(URL(string: "https://www.youtube.com/watch?v=second"))
+        let url = try #require(URL(string: "https://www.youtube.com/watch?v=second&t=1m2s"))
         await fixture.player.configuration.openURLAction(url: url, player: fixture.player)
         #expect(openedURLs.isEmpty)
         #expect(fixture.player.source == .video(id: "second"))
-        #expect(try await fixture.calls() == [.init(name: "loadVideoById", arguments: [.object(["videoId": .string("second")])])])
+        #expect(try await fixture.calls() == [
+            .init(name: "loadVideoById", arguments: [.object([
+                "videoId": .string("second"),
+                "startSeconds": .number(62)
+            ])])
+        ])
     }
 
     @Test("Failed internal video loads fall back to the injected external action without changing source")
