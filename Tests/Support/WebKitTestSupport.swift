@@ -1,5 +1,6 @@
 import Foundation
 import WebKit
+@testable import YouTubePlayerKit
 
 // MARK: - WebKitTestSupport
 
@@ -8,7 +9,7 @@ import WebKit
 enum WebKitTestSupport {
 
     /// A WebKit completion delivered on the main actor.
-    typealias JavaScriptCompletion = @MainActor (Any?, (any Error)?) -> Void
+    typealias JavaScriptCompletion = @MainActor @Sendable (Any?, (any Error)?) -> Void
 
     /// Allows cold WebKit processes to start before asserting player behavior.
     static let pageLoadTimeout: TimeInterval = 90
@@ -65,45 +66,27 @@ extension WebKitTestSupport {
         evaluate: (_ completion: @escaping JavaScriptCompletion) -> Void
     ) async throws -> String {
         try Task.checkCancellation()
-        return try await withCheckedThrowingContinuation { continuation in
-            var pending: CheckedContinuation<String, any Error>? = continuation
-            let timeoutTask = Task { @MainActor in
-                do {
-                    try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                } catch {
-                    return
-                }
-                let continuation = pending
-                pending = nil
-                continuation?.resume(
-                    throwing: NSError(
-                        domain: "WebKitTestSupport",
-                        code: 1,
-                        userInfo: [NSLocalizedDescriptionKey: "JavaScript evaluation timed out after \(timeout) seconds: \(script)"]
-                    )
-                )
-            }
-            evaluate { value, error in
-                guard let continuation = pending else {
-                    return
-                }
-                pending = nil
-                timeoutTask.cancel()
-                if let error {
-                    continuation.resume(throwing: error)
-                } else if let value = value as? String {
-                    continuation.resume(returning: value)
-                } else {
-                    continuation.resume(
-                        throwing: NSError(
-                            domain: "WebKitTestSupport",
-                            code: 2,
-                            userInfo: [NSLocalizedDescriptionKey: "JavaScript did not return a JSON string: \(script)"]
-                        )
-                    )
-                }
-            }
+        let value: Any?
+        do {
+            value = try await YouTubePlayerWebView.javaScriptResponse(
+                timeoutNanoseconds: UInt64(timeout * 1_000_000_000),
+                evaluate: evaluate
+            )
+        } catch let error as URLError where error.code == .timedOut {
+            throw NSError(
+                domain: "WebKitTestSupport",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "JavaScript evaluation timed out after \(timeout) seconds: \(script)"]
+            )
         }
+        guard let json = value as? String else {
+            throw NSError(
+                domain: "WebKitTestSupport",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "JavaScript did not return a JSON string: \(script)"]
+            )
+        }
+        return json
     }
 
 }

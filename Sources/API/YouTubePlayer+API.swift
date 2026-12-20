@@ -21,7 +21,7 @@ public extension YouTubePlayer {
 public extension YouTubePlayer {
     
     /// Evaluates the JavaScript and converts its response.
-    /// - Note: Waits up to 30 seconds for readiness. Cancellation is checked before dispatch. JavaScript already dispatched to WebKit may finish.
+    /// - Note: Waits up to 30 seconds for readiness and another 30 seconds for a WebKit reply. Cancellation is checked before dispatch. JavaScript already dispatched to WebKit may finish.
     /// - Parameters:
     ///   - javaScript: The JavaScript to evaluate.
     ///   - converter: The response converter.

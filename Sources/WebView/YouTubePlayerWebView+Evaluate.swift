@@ -82,7 +82,9 @@ extension YouTubePlayerWebView {
         let javaScriptResponse: Any?
         do {
             // Try to evaluate the JavaScript
-            javaScriptResponse = try await self.evaluateJavaScriptAsync(javaScriptContent)
+            javaScriptResponse = try await Self.javaScriptResponse { completion in
+                self.evaluateJavaScript(javaScriptContent, completionHandler: completion)
+            }
             guard self.documentID == documentID else {
                 throw CancellationError()
             }
@@ -92,8 +94,8 @@ extension YouTubePlayerWebView {
                 javaScript: javaScriptContent,
                 javaScriptResponse: nil,
                 underlyingError: error,
-                reason: (error as NSError)
-                    .userInfo["WKJavaScriptExceptionMessage"] as? String
+                reason: (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String
+                    ?? error.localizedDescription
             )
             // Log error
             player
@@ -139,59 +141,56 @@ extension YouTubePlayerWebView {
     
 }
 
-// MARK: - YouTubePlayerWebView+evaluateJavaScriptAsync
+// MARK: - JavaScript Completion
 
-private extension YouTubePlayerWebView {
-    
-    /// Evaluates the specified JavaScript string.
-    /// - Parameter javaScriptString: The JavaScript string to evaluate.
-    /// - Returns: The result of the script evaluation.
-    /// - Note: This function utilizes the completion closure based `evaluateJavaScript` API since the native async version causes under some conditions a runtime crash.
-    func evaluateJavaScriptAsync(
-        _ javaScriptString: String
+extension YouTubePlayerWebView {
+
+    /// Uses WebKit's callback API to handle undefined results and bound the lifetime
+    /// of an evaluation even if a suspended content process never replies.
+    /// - Parameters:
+    ///   - timeoutNanoseconds: How long to wait for WebKit after dispatch.
+    ///   - evaluate: Starts a single evaluation on the main actor.
+    static func javaScriptResponse(
+        timeoutNanoseconds: UInt64 = 30_000_000_000,
+        evaluate: (_ completion: @escaping @MainActor @Sendable (Any?, (any Error)?) -> Void) -> Void
     ) async throws -> Any? {
-        // Unchecked Sendable JavaScript response struct
-        struct JavaScriptResponse: @unchecked Sendable {
+        // Keep WebKit's untyped response on the main actor across the suspension.
+        @MainActor
+        final class Response {
+
             let value: Any?
+
+            init(_ value: Any?) {
+                self.value = value is NSNull ? nil : value
+            }
+
         }
-        // Try to retrieve JavaScript response
-        let javaScriptResponse: JavaScriptResponse = try await withCheckedThrowingContinuation { continuation in
-            // Initialize evaluate JavaScript closure
-            let evaluateJavaScript = { [weak self] in
-                guard let self else {
-                    continuation.resume(
-                        throwing: YouTubePlayer.APIError(reason: "YouTubePlayerWebView deallocated")
-                    )
+        let response: Response = try await withCheckedThrowingContinuation { continuation in
+            var pending: CheckedContinuation<Response, any Error>? = continuation
+            let timeout = Task { @MainActor in
+                do {
+                    try await Task.sleep(nanoseconds: timeoutNanoseconds)
+                } catch {
                     return
                 }
-                self.evaluateJavaScript(javaScriptString) { response, error in
-                    continuation.resume(
-                        with: {
-                            if let error {
-                                return .failure(error)
-                            } else {
-                                return .success(
-                                    .init(
-                                        value: response is NSNull ? nil : response
-                                    )
-                                )
-                            }
-                        }()
-                    )
-                }
+                let continuation = pending
+                pending = nil
+                continuation?.resume(throwing: URLError(.timedOut))
             }
-            // Check if is main thread
-            if Thread.isMainThread {
-                evaluateJavaScript()
-            } else {
-                // Dispatch on main queue
-                DispatchQueue.main.async {
-                    evaluateJavaScript()
+            evaluate { value, error in
+                guard let continuation = pending else {
+                    return
+                }
+                pending = nil
+                timeout.cancel()
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: Response(value))
                 }
             }
         }
-        // Return value
-        return javaScriptResponse.value
+        return response.value
     }
-    
+
 }
