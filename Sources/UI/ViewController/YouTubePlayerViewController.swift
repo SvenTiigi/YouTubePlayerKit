@@ -46,7 +46,7 @@ public final class YouTubePlayerViewController: YouTubePlayerBaseViewController 
     /// Deinit
     deinit {
         Task { [weak player] in
-            try? await player?.pause()
+            await player?.pauseIfReady()
         }
     }
     

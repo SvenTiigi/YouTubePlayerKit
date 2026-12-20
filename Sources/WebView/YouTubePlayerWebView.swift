@@ -18,9 +18,6 @@ final class YouTubePlayerWebView: WKWebView {
     /// The event subject..
     private(set) lazy var eventSubject = PassthroughSubject<Event, Never>()
     
-    /// The frame changes subject.
-    private lazy var frameChangesSubject = PassthroughSubject<CGRect, Never>()
-    
     /// The identifier of the currently requested HTML document.
     private(set) var documentID = UUID()
 
@@ -97,22 +94,6 @@ final class YouTubePlayerWebView: WKWebView {
     // MARK: View-Lifecycle
     
     #if os(macOS)
-    /// Perform layout
-    override func layout() {
-        super.layout()
-        // Send new frame
-        self.frameChangesSubject.send(self.frame)
-    }
-    #else
-    /// Layout Subviews
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        // Send new frame
-        self.frameChangesSubject.send(self.frame)
-    }
-    #endif
-    
-    #if os(macOS)
     /// ScrollWheel Event
     /// - Parameter event: The NSEvent
     override func scrollWheel(with event: NSEvent) {
@@ -150,40 +131,6 @@ private extension YouTubePlayerWebView {
                 )
             }
             .store(in: &self.cancellables)
-        // Setup frame observation
-        self.publisher(
-            for: \.frame,
-            options: [.new]
-        )
-        .dropFirst()
-        .merge(
-            with: self.frameChangesSubject
-        )
-        .map(\.size)
-        .filter { $0 != .zero }
-        .removeDuplicates()
-        .sink { [weak self] size in
-            // Set player size
-            Task(priority: .userInitiated) {
-                try? await self?.evaluate(
-                    javaScript: .youTubePlayer(
-                        functionName: "setSize",
-                        parameters: [
-                            String(
-                                format: "%.1f",
-                                size.width
-                            ),
-                            String(
-                                format: "%.1f",
-                                size.height
-                            )
-                        ]
-                    ),
-                    converter: .void
-                )
-            }
-        }
-        .store(in: &self.cancellables)
         // Set navigation delegate
         self.navigationDelegate = self
         // Set ui delegate

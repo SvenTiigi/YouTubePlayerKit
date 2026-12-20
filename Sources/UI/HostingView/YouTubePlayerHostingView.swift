@@ -54,7 +54,7 @@ public final class YouTubePlayerHostingView: YouTubePlayerHostingBaseView {
     /// Deinit
     deinit {
         Task { [weak player] in
-            try? await player?.pause()
+            await player?.pauseIfReady()
         }
     }
     

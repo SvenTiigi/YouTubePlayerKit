@@ -225,10 +225,14 @@ public extension YouTubePlayer.HTMLBuilder {
                             \(playerVariableName),
                             playerOptions
                         );
-                        window[\(playerVariableName)].setSize(
-                            window.innerWidth,
-                            window.innerHeight
-                        );
+                        // Resize in the document so layout never queues native readiness waits.
+                        const resize = () => {
+                            if (window.innerWidth > 0 && window.innerHeight > 0) {
+                                window[\(playerVariableName)].setSize(window.innerWidth, window.innerHeight);
+                            }
+                        };
+                        window.addEventListener('resize', resize);
+                        resize();
                         sendYouTubePlayerEvent('\(YouTubePlayer.Event.Name.iFrameApiReady.rawValue)');
                     }
             

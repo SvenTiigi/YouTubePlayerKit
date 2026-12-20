@@ -16,6 +16,33 @@ extension YouTubePlayerWebKitTests {
 
 extension YouTubePlayerWebKitTests.LifecycleTests {
 
+    @Test("An offline player releases after layout and teardown without a ready callback")
+    func releasesOfflinePlayer() async throws {
+        weak var releasedPlayer: YouTubePlayer?
+        weak var releasedWebView: YouTubePlayerWebView?
+        var subscriptions = Set<AnyCancellable>()
+        defer { subscriptions.removeAll() }
+        do {
+            let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+            try await fixture.waitForPage()
+            let player = fixture.player
+            releasedPlayer = player
+            releasedWebView = player.webView
+            player.durationPublisher.sink { _ in }.store(in: &subscriptions)
+            player.playbackMetadataPublisher.sink { _ in }.store(in: &subscriptions)
+            player.playbackRatePublisher.sink { _ in }.store(in: &subscriptions)
+            for width in [320, 480, 640] {
+                player.webView.frame = .init(x: 0, y: 0, width: CGFloat(width), height: 240)
+            }
+            var host: YouTubePlayerHostingView? = .init(player: player)
+            #expect(host?.player === player)
+            host = nil
+            try await fixture.evaluate("void 0")
+            #expect(player.state == .idle)
+        }
+        try await self.waitUntil { releasedPlayer == nil && releasedWebView == nil }
+    }
+
     @Test("Parameter changes reset readiness and playback before accepting new commands")
     func resetsStateWhenParametersChange() async throws {
         let fixture = YouTubePlayerTestFixture(automaticallyReady: false)

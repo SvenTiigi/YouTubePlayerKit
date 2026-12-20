@@ -3,6 +3,8 @@ import SwiftUI
 // MARK: - YouTubePlayerView
 
 /// The YouTube player SwiftUI view.
+/// - Important: Keep the player visible and unobscured. Its viewport requires at least 200 × 200 points.
+/// Automatic playback is only appropriate while more than half of the player is visible.
 public struct YouTubePlayerView<Overlay: View> {
     
     // MARK: Properties
@@ -10,10 +12,10 @@ public struct YouTubePlayerView<Overlay: View> {
     /// The ``YouTubePlayer``.
     public let player: YouTubePlayer
     
-    /// The The transaction to use when the ``YouTubePlayer/State`` changes.
+    /// The transaction to use when the ``YouTubePlayer/State`` changes.
     public let transaction: Transaction
     
-    /// A closure which constructs the `Overlay` for a given state.
+    /// A closure which constructs the `Overlay` for a given state, displayed below the player.
     public let overlay: (YouTubePlayer.State) -> Overlay
     
     /// The current ``YouTubePlayer/State``
@@ -26,7 +28,7 @@ public struct YouTubePlayerView<Overlay: View> {
     /// - Parameters:
     ///   - player: The ``YouTubePlayer``.
     ///   - transaction: The transaction to use when the state changes. Default value `.init()`
-    ///   - overlay: A view builder closure to construct an `Overlay` for the given state.
+    ///   - overlay: A view builder closure to construct an `Overlay` for the given state, displayed below the player.
     public init(
         _ player: YouTubePlayer,
         transaction: Transaction = .init(),
@@ -46,12 +48,14 @@ extension YouTubePlayerView: View {
     
     /// The content and behavior of the view.
     public var body: some View {
-        YouTubePlayerWebView.Representable(
-            player: self.player
-        )
-        .overlay(
+        VStack(spacing: 0) {
+            YouTubePlayerWebView.Representable(
+                player: self.player
+            )
+            .id(self.player.id)
+            .frame(minWidth: 200, minHeight: 200)
             self.overlay(self.state)
-        )
+        }
         .onReceive(
             self.player.statePublisher
         ) { state in
@@ -101,7 +105,7 @@ private extension YouTubePlayerWebView {
             coordinator: Void
         ) {
             Task { [weak playerWebView] in
-                try? await playerWebView?.player?.pause()
+                await playerWebView?.player?.pauseIfReady()
             }
         }
         
@@ -140,7 +144,7 @@ private extension YouTubePlayerWebView {
             coordinator: Void
         ) {
             Task { [weak playerWebView] in
-                try? await playerWebView?.player?.pause()
+                await playerWebView?.player?.pauseIfReady()
             }
         }
         

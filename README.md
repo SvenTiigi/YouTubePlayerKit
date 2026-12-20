@@ -55,8 +55,8 @@ struct ContentView: View {
 ## Features
 
 - [x] Play YouTube videos with just one line of code 📺
-- [x] YouTube [Terms of Service](https://developers.google.com/youtube/terms/api-services-terms-of-service) compliant implementation ✅
-- [x] Access to all native YouTube iFrame [APIs](https://developers.google.com/youtube/iframe_api_reference) 👩‍💻👨‍💻
+- [x] Native integration with the YouTube iFrame Player API
+- [x] Typed access to supported YouTube iFrame [APIs](https://developers.google.com/youtube/iframe_api_reference) 👩‍💻👨‍💻
 - [x] Support for SwiftUI, UIKit and AppKit 🧑‍🎨
 - [x] Runs on iOS, macOS and visionOS 📱 🖥 👓
 
@@ -93,6 +93,10 @@ https://developers.google.com/youtube/terms/api-services-terms-of-service
 - Simultaneous playback of multiple YouTube players is not supported.
 - Controlling playback of [360° videos](https://developers.google.com/youtube/iframe_api_reference#Spherical_Video_Controls) is not supported.
 
+The SwiftUI player reserves at least 200 × 200 points for the embedded player. Keep that area visible and unobscured, including YouTube branding and controls. Custom `overlay` content is displayed below it. Only enable autoplay while more than half of the player is visible, and do not autoplay multiple players simultaneously. UIKit/AppKit integrations must provide their own suitable layout and visibility handling. See [YouTube's integration requirements](https://developers.google.com/youtube/terms/required-minimum-functionality).
+
+Features based on undocumented YouTube behavior are experimental: metadata, internal player information, caption track selection, playlist IDs, Stats for Nerds, and the event-based volume, fullscreen, and metadata publishers. Their DocC warnings describe these limits. Prefer documented getters and player events when compatibility is essential.
+
 ## Usage
 
 > [!TIP]
@@ -110,7 +114,7 @@ struct ContentView: View {
 
     var body: some View {
         YouTubePlayerView(self.youTubePlayer) { state in
-            // An optional overlay view for the current state of the player
+            // Optional overlay content displayed below the player
             switch state {
             case .idle:
                 ProgressView()
@@ -138,7 +142,7 @@ struct ContentView: View {
 ```
 
 > [!TIP]
-> You can optionally mark the YouTubePlayer with `@StateObject` or `@ObservedObject` to automatically update your view whenever the source, parameters, or isLoggingEnabled change.
+> You can optionally mark the YouTubePlayer with `@StateObject` or `@ObservedObject` to automatically update your view whenever the source, parameters, logging setting, readiness, or playback state changes.
 
 When using `UIKit` or `AppKit` you can make use of the [`YouTubePlayerViewController`](https://github.com/SvenTiigi/YouTubePlayerKit/blob/main/Sources/UI/ViewController/YouTubePlayerViewController.swift) or [`YouTubePlayerHostingView`](https://github.com/SvenTiigi/YouTubePlayerKit/blob/main/Sources/UI/HostingView/YouTubePlayerHostingView.swift).
 

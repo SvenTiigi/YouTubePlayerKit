@@ -57,8 +57,8 @@ public extension YouTubePlayer {
     /// A Publisher that emits the current YouTube player playback state.
     var playbackStatePublisher: some Publisher<PlaybackState, Never> {
         self.playbackStateSubject
-            .compactMap { $0 }
             .removeDuplicates()
+            .compactMap { $0 }
             .receive(on: DispatchQueue.main)
     }
     
@@ -178,7 +178,9 @@ public extension YouTubePlayer {
     /// A Publisher that emits the current playback metadata.
     /// - Warning: This Publisher relies on the unoffical `.videoDataChange` event and its behavior and availability may change.
     var playbackMetadataPublisher: some Publisher<PlaybackMetadata, Never> {
-        Just(())
+        self.statePublisher
+            .filter(\.isReady)
+            .map { _ in }
             .merge(
                 with: self.eventPublisher
                     .filter { $0.name == .videoDataChange }
@@ -376,22 +378,30 @@ public extension YouTubePlayer {
     
     /// A Publisher that emits the current YouTube player playback rate.
     var playbackRatePublisher: some Publisher<PlaybackRate, Never> {
-        self.valuePublisher { player in
-            try await player.getPlaybackRate()
-        }
-        .merge(
-            with: self.eventPublisher
-                .compactMap { event in
-                    guard event.name == .playbackRateChange else {
-                        return nil
-                    }
-                    return event
-                        .data?
-                        .value(as: Double.self)
-                        .flatMap(PlaybackRate.init(value:))
+        self.statePublisher
+            .filter(\.isReady)
+            .flatMap { [weak self] _ -> AnyPublisher<PlaybackRate, Never> in
+                guard let self else {
+                    return Empty().eraseToAnyPublisher()
                 }
-        )
-        .share()
+                return self.valuePublisher { player in
+                    try await player.getPlaybackRate()
+                }
+                .eraseToAnyPublisher()
+            }
+            .merge(
+                with: self.eventPublisher
+                    .compactMap { event in
+                        guard event.name == .playbackRateChange else {
+                            return nil
+                        }
+                        return event
+                            .data?
+                            .value(as: Double.self)
+                            .flatMap(PlaybackRate.init(value:))
+                    }
+            )
+            .share()
     }
     
     /// This function retrieves the playback rate of the currently playing video.
@@ -503,7 +513,9 @@ public extension YouTubePlayer {
     
     /// A Publisher that emits the duration in seconds of the currently playing video.
     var durationPublisher: some Publisher<Measurement<UnitDuration>, Never> {
-        Just(())
+        self.statePublisher
+            .filter(\.isReady)
+            .map { _ in }
             .merge(
                 with: self.eventPublisher
                     .filter { $0.name == .apiChange }
@@ -570,7 +582,7 @@ private extension YouTubePlayer {
             var task: Task<Void, Never>?
             let future = Future<Output?, Never> { promise in
                 task = Task { @MainActor [weak self] in
-                    guard let self, !Task.isCancelled else {
+                    guard let self, self.state.isReady, !Task.isCancelled else {
                         promise(.success(nil))
                         return
                     }
@@ -587,6 +599,20 @@ private extension YouTubePlayer {
                 .receive(on: DispatchQueue.main)
         }
         .subscribe(on: DispatchQueue.main)
+    }
+
+}
+
+// MARK: - View Lifecycle
+
+extension YouTubePlayer {
+
+    /// Pauses during teardown without waiting for an offline document to become ready.
+    func pauseIfReady() async {
+        guard self.state.isReady else {
+            return
+        }
+        try? await self.pause()
     }
 
 }

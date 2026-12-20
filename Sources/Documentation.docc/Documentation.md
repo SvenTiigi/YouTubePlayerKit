@@ -23,8 +23,8 @@ struct ContentView: View {
 ```
 
 - Play YouTube videos with just one line of code 📺
-- YouTube [Terms of Service](https://developers.google.com/youtube/terms/api-services-terms-of-service) compliant implementation ✅
-- Access to all native YouTube iFrame [APIs](https://developers.google.com/youtube/iframe_api_reference) 👩‍💻👨‍💻
+- Native integration with the YouTube iFrame Player API
+- Typed access to supported YouTube iFrame [APIs](https://developers.google.com/youtube/iframe_api_reference) 👩‍💻👨‍💻
 - Support for SwiftUI, UIKit and AppKit 🧑‍🎨
 - Runs on iOS, macOS and visionOS 📱 🖥 👓
 
@@ -36,6 +36,10 @@ struct ContentView: View {
 
 > Tip:
 > See ``YouTubePlayer`` for a full overview of all available APIs. 
+
+Integrating apps must keep the player visible, unobscured, and at least 200 × 200 points in size. Custom `overlay` content in ``YouTubePlayerView`` appears below the player. Enable autoplay only when more than half of the player is visible. See [YouTube's requirements](https://developers.google.com/youtube/terms/required-minimum-functionality).
+
+Undocumented YouTube extensions are marked experimental and can stop working independently of a package update.
 
 ## Topics
 
