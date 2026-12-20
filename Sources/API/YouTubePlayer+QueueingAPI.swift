@@ -67,7 +67,7 @@ public extension YouTubePlayer {
 private extension YouTubePlayer {
     
     /// The LoadVideoById Parameter
-    struct LoadVideoByIdParamter: Encodable {
+    struct LoadVideoByIDParameter: Encodable {
         
         /// The video identifier
         let videoId: String
@@ -113,40 +113,45 @@ private extension YouTubePlayer {
     ) async throws(APIError) {
         let javaScript: JavaScript
         do {
-            javaScript = try .youTubePlayer(
-                functionName: javaScriptFunctionName,
-                jsonParameter: {
-                    switch source {
-                    case .video(let id):
-                        return LoadVideoByIdParamter(
-                            videoId: id,
-                            startSeconds: startTime?.converted(to: .seconds).value,
-                            endSeconds: endTime?.converted(to: .seconds).value
-                        )
-                    case .videos(let ids):
-                        return LoadPlaylistParameter(
-                            list: ids,
-                            listType: .playlist,
-                            index: index,
-                            startSeconds: startTime?.converted(to: .seconds).value
-                        )
-                    case .playlist(let id):
-                        return LoadPlaylistParameter(
-                            list: id,
-                            listType: .playlist,
-                            index: index,
-                            startSeconds: startTime?.converted(to: .seconds).value
-                        )
-                    case .channel(let name):
-                        return LoadPlaylistParameter(
-                            list: name,
-                            listType: .channel,
-                            index: index,
-                            startSeconds: startTime?.converted(to: .seconds).value
-                        )
-                    }
-                }()
-            )
+            let parameter: any Encodable = {
+                switch source {
+                case .video(let id):
+                    return LoadVideoByIDParameter(
+                        videoId: id,
+                        startSeconds: startTime?.converted(to: .seconds).value,
+                        endSeconds: endTime?.converted(to: .seconds).value
+                    )
+                case .videos(let ids):
+                    return LoadPlaylistParameter(
+                        list: ids,
+                        listType: .playlist,
+                        index: index,
+                        startSeconds: startTime?.converted(to: .seconds).value
+                    )
+                case .playlist(let id):
+                    return LoadPlaylistParameter(
+                        list: id,
+                        listType: .playlist,
+                        index: index,
+                        startSeconds: startTime?.converted(to: .seconds).value
+                    )
+                case .channel(let name):
+                    return LoadPlaylistParameter(
+                        list: name,
+                        listType: .channel,
+                        index: index,
+                        startSeconds: startTime?.converted(to: .seconds).value
+                    )
+                }
+            }()
+            let json = try JavaScript.encodeParameter(parameter, using: JSONEncoder())
+            javaScript = """
+            (() => {
+                const source = \(json);
+                \(.youTubePlayer).\(javaScriptFunctionName)(source);
+                document.youTubePlayerResume?.select(source);
+            })();
+            """
         } catch {
             throw .init(
                 underlyingError: error,

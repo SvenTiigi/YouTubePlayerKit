@@ -94,6 +94,30 @@ final class YouTubePlayerWebView: WKWebView {
     // MARK: View-Lifecycle
     
     #if os(macOS)
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            self.capturePlaybackPosition()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+    #else
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if newWindow == nil {
+            self.capturePlaybackPosition()
+        }
+        super.willMove(toWindow: newWindow)
+    }
+    #endif
+
+    /// Take a final sample before WebKit can suspend a detached player.
+    private func capturePlaybackPosition() {
+        guard self.player?.state.isReady == true else {
+            return
+        }
+        self.evaluateJavaScript("document.youTubePlayerResume?.capture()")
+    }
+
+    #if os(macOS)
     /// ScrollWheel Event
     /// - Parameter event: The NSEvent
     override func scrollWheel(with event: NSEvent) {

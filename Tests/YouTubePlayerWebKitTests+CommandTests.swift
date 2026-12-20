@@ -40,6 +40,23 @@ extension YouTubePlayerWebKitTests.CommandTests {
         ])
     }
 
+    @Test("Seeking rejects nonfinite times and clamps rewinds to the beginning")
+    func boundsSeekTimes() async throws {
+        let fixture = YouTubePlayerTestFixture()
+        try await fixture.waitUntilReady()
+        try await fixture.clearCalls()
+        for value in [Double.nan, .infinity, -.infinity] {
+            await #expect(throws: YouTubePlayer.APIError.self) {
+                try await fixture.player.seek(to: .init(value: value, unit: .seconds))
+            }
+        }
+        try await fixture.player.rewind(by: .init(value: 1, unit: .minutes))
+        #expect(try await fixture.calls() == [
+            .init(name: "getCurrentTime", arguments: []),
+            .init(name: "seekTo", arguments: [.number(0), .bool(true)])
+        ])
+    }
+
     @Test("Relative seeking combines the current time with the requested duration")
     func seeksRelativeToCurrentTime() async throws {
         let fixture = YouTubePlayerTestFixture()

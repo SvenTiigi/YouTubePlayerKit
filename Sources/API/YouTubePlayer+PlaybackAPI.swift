@@ -233,13 +233,16 @@ public extension YouTubePlayer {
     /// Stops and cancels loading of the current video.
     func stop() async throws(APIError) {
         try await self.evaluate(
-            javaScript: .youTubePlayer(
-                functionName: "stopVideo"
-            )
+            javaScript: """
+            \(.youTubePlayer).stopVideo();
+            document.youTubePlayerResume?.reset();
+            """
         )
     }
     
     /// Seeks to a specified time in the video.
+    /// - Important: YouTube starts playback when seeking from a cued state.
+    /// To prepare a video without starting playback, use `cue(source:startTime:endTime:index:)`.
     /// - Parameters:
     ///   - time: The parameter identifies the time to which the player should advance.
     ///   - allowSeekAhead: Determines whether the player will make a new request to the server. Default value `true`
@@ -247,14 +250,15 @@ public extension YouTubePlayer {
         to time: Measurement<UnitDuration>,
         allowSeekAhead: Bool = true
     ) async throws(APIError) {
+        let seconds = time.converted(to: .seconds).value
+        guard seconds.isFinite else {
+            throw .init(reason: "The seek time must be finite.")
+        }
         try await self.evaluate(
-            javaScript: .youTubePlayer(
-                functionName: "seekTo",
-                parameters: [
-                    time.converted(to: .seconds).value,
-                    allowSeekAhead
-                ]
-            )
+            javaScript: """
+            \(.youTubePlayer).seekTo(\(max(0, seconds)), \(allowSeekAhead));
+            document.youTubePlayerResume?.reset();
+            """
         )
     }
     

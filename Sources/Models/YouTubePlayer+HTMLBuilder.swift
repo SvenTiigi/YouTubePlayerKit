@@ -215,10 +215,15 @@ public extension YouTubePlayer.HTMLBuilder {
                 <script>
                     function onYouTubeIframeAPIReady() {
                         const playerOptions = JSON.parse(\(playerOptionsJSON));
+                        const resume = createPlaybackResume(playerOptions);
+                        document.youTubePlayerResume = resume;
                         playerOptions.events = Object.fromEntries(
                             \(eventNamesJSON).map(eventName => [
                                 eventName,
-                                event => sendYouTubePlayerEvent(eventName, event)
+                                event => {
+                                    sendYouTubePlayerEvent(eventName, event);
+                                    resume.receive(eventName, event);
+                                }
                             ])
                         );
                         window[\(playerVariableName)] = new YT.Player(
@@ -236,6 +241,8 @@ public extension YouTubePlayer.HTMLBuilder {
                         sendYouTubePlayerEvent('\(YouTubePlayer.Event.Name.iFrameApiReady.rawValue)');
                     }
             
+                    \(Self.playbackResumeScript)
+
                     function sendYouTubePlayerEvent(eventName, event) {
                         window.webkit.messageHandlers[\(messageHandlerName)].postMessage(
                             {
