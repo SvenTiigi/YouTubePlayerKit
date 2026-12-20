@@ -43,6 +43,74 @@ extension YouTubePlayerWebKitTests.LifecycleTests {
         try await self.waitUntil { releasedPlayer == nil && releasedWebView == nil }
     }
 
+    @Test("A silent document fails for state observers and can recover on late readiness")
+    func reportsMissingReadyCallback() async throws {
+        let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+        try await fixture.waitForPage()
+        fixture.player.webView.scheduleReadinessCheck(after: 0)
+        try await self.waitUntil { fixture.player.state.isError }
+        #expect(fixture.player.state == .error(.iFrameApiFailedToLoad))
+        await #expect(throws: YouTubePlayer.APIError.self) {
+            try await fixture.player.play()
+        }
+        try await fixture.emit(name: .ready)
+        try await self.waitUntil { fixture.player.state.isReady }
+        try await fixture.player.play()
+        #expect(try await fixture.calls().filter { $0.name == "playVideo" }.count == 1)
+    }
+
+    @Test("A superseded document cannot execute queued commands or time out its replacement")
+    func ignoresSupersededDocument() async throws {
+        let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+        try await fixture.waitForPage()
+        var started = false
+        let command = Task {
+            started = true
+            try await fixture.player.play()
+        }
+        defer { command.cancel() }
+        try await self.waitUntil { started }
+        fixture.player.webView.scheduleReadinessCheck(after: 0)
+        try fixture.player.webView.load()
+        try await fixture.waitForPage()
+        #expect(fixture.player.state == .idle)
+        try await fixture.emit(name: .ready)
+        await #expect {
+            try await command.value
+        } throws: { error in
+            (error as? YouTubePlayer.APIError)?.underlyingError is CancellationError
+        }
+        #expect(try await fixture.calls().filter { $0.name == "playVideo" }.isEmpty)
+    }
+
+    @Test("A late response from a previous document cannot overwrite the Swift source")
+    func ignoresSupersededQueueResponse() async throws {
+        let fixture = YouTubePlayerTestFixture(source: .video(id: "first"))
+        try await fixture.waitUntilReady()
+        try await fixture.evaluate(
+            """
+            Object.defineProperty(testPlayerResults, 'loadVideoById', {
+                get() {
+                    sendYouTubePlayerEvent('onReplaceDocument');
+                    return null;
+                }
+            });
+            """
+        )
+        let subscription = fixture.player.webView.eventSubject.sink { event in
+            if event.playerEvent?.name == "onReplaceDocument" {
+                fixture.player.parameters.showControls = false
+            }
+        }
+        defer { subscription.cancel() }
+        await #expect(throws: YouTubePlayer.APIError.self) {
+            try await fixture.player.load(source: .video(id: "obsolete"))
+        }
+        try await fixture.waitUntilReady()
+        #expect(fixture.player.source == .video(id: "first"))
+        #expect(try await fixture.value(for: "testPlayerOptions.videoId", as: String.self) == "first")
+    }
+
     @Test("Parameter changes reset readiness and playback before accepting new commands")
     func resetsStateWhenParametersChange() async throws {
         let fixture = YouTubePlayerTestFixture(automaticallyReady: false)

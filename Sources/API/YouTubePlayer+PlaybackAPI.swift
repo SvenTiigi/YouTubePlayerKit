@@ -102,15 +102,29 @@ public extension YouTubePlayer {
     
     /// Returns the elapsed time in seconds since the video started playing.
     func getCurrentTime() async throws(APIError) -> Measurement<UnitDuration> {
-        .init(
-            value: try await self.evaluate(
-                javaScript: .youTubePlayer(
-                    functionName: "getCurrentTime"
-                ),
-                converter: .typeCast(
-                    to: Double.self
-                )
-            ),
+        let documentID = self.webView.documentID
+        let source = self.source
+        let command = JavaScript.youTubePlayer(functionName: "getCurrentTime")
+        // The IFrame API can temporarily return undefined between cue and onStateChange.
+        // Retry only that response. Exceptions and incompatible types fail immediately.
+        for delay in [50, 100, 200, 400] {
+            if let seconds = try await self.evaluate(
+                javaScript: command,
+                converter: .typeCast(to: Double?.self)
+            ) {
+                return .init(value: seconds, unit: .seconds)
+            }
+            do {
+                try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000)
+                guard self.webView.documentID == documentID, self.source == source else {
+                    throw CancellationError()
+                }
+            } catch {
+                throw .init(underlyingError: error, reason: "The playback time request was cancelled.")
+            }
+        }
+        return .init(
+            value: try await self.evaluate(javaScript: command, converter: .typeCast()),
             unit: .seconds
         )
     }

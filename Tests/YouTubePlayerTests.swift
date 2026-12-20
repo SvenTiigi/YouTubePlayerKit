@@ -7,6 +7,14 @@ import Testing
 @MainActor
 struct YouTubePlayerTests {
 
+    @Test("Parameter changes before first use do not create an offscreen player")
+    func defersWebViewCreation() {
+        let player = YouTubePlayer()
+        player.parameters.autoPlay = false
+        #expect(player.loadedWebView == nil)
+        #expect(player.state == .idle)
+    }
+
     @Test("Player identity remains stable across mutable settings")
     func preservesIdentity() {
         let player = YouTubePlayer()

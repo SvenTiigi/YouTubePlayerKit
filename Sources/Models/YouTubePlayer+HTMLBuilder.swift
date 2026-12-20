@@ -134,10 +134,11 @@ extension YouTubePlayer.HTMLBuilder: Codable {
         from decoder: Decoder
     ) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        // Version 2 persisted callback URL settings instead of script message configuration.
         try self.init(
             youTubePlayerJavaScriptVariableName: container.decode(String.self, forKey: .youTubePlayerJavaScriptVariableName),
-            youTubePlayerScriptMessageHandlerName: container.decode(String.self, forKey: .youTubePlayerScriptMessageHandlerName),
-            additionalEventNames: container.decode(Set<YouTubePlayer.Event.Name>.self, forKey: .additionalEventNames),
+            youTubePlayerScriptMessageHandlerName: container.decodeIfPresent(String.self, forKey: .youTubePlayerScriptMessageHandlerName) ?? Self().youTubePlayerScriptMessageHandlerName,
+            additionalEventNames: container.decodeIfPresent(Set<YouTubePlayer.Event.Name>.self, forKey: .additionalEventNames) ?? [],
             youTubePlayerIframeAPISourceURL: container.decode(URL.self, forKey: .youTubePlayerIframeAPISourceURL)
         )
     }
@@ -214,6 +215,16 @@ public extension YouTubePlayer.HTMLBuilder {
             
                 <script>
                     function onYouTubeIframeAPIReady() {
+                        try {
+                            initializeYouTubePlayer();
+                        } catch (error) {
+                            sendYouTubePlayerEvent('\(YouTubePlayer.Event.Name.iFrameApiFailedToLoad.rawValue)', {
+                                data: String(error)
+                            });
+                        }
+                    }
+
+                    function initializeYouTubePlayer() {
                         const playerOptions = JSON.parse(\(playerOptionsJSON));
                         const resume = createPlaybackResume(playerOptions);
                         document.youTubePlayerResume = resume;

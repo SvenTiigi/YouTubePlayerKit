@@ -259,6 +259,22 @@ extension YouTubePlayerWebKitTests.CallbackTests {
         #expect(fixture.events.first?.data?.value(as: Bool.self) == true)
     }
 
+    @Test("A failed player constructor reports an API initialization failure")
+    func reportsConstructorError() async throws {
+        let fixture = CallbackFixture()
+        try await fixture.waitForPage()
+        try await fixture.evaluate(
+            """
+            window.YT = {Player: function() { throw new Error('Unable to create player'); }};
+            onYouTubeIframeAPIReady();
+            """
+        )
+        try await fixture.waitForEvents(count: 1)
+        #expect(fixture.events.first?.name == .iFrameApiFailedToLoad)
+        #expect(fixture.events.first?.data?.value.contains("Unable to create player") == true)
+        #expect(fixture.player.state == .error(.iFrameApiFailedToLoad))
+    }
+
     @Test("Propagates a custom HTML provider failure through loading and player state")
     func propagatesHTMLProviderFailure() throws {
         let expectedError = YouTubePlayer.APIError(reason: "Custom HTML generation failed")

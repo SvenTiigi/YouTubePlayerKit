@@ -58,17 +58,20 @@ public extension YouTubePlayer {
     /// - Important: Waits up to 30 seconds for the replacement document to become ready.
     func reload() async throws(Swift.Error) {
         try Task.checkCancellation()
-        // An idle player may never become ready; reloading must not wait for the old document.
-        if !self.state.isIdle {
-            try? await self.evaluate(
-                javaScript: .youTubePlayer(
-                    functionName: "destroy"
+        if let webView = self.loadedWebView {
+            let documentID = webView.documentID
+            if !self.state.isIdle {
+                try? await self.evaluate(
+                    javaScript: .youTubePlayer(functionName: "destroy")
                 )
-            )
+            }
+            // Another reload or parameter update may have replaced the document during destroy.
+            if webView.documentID == documentID {
+                try webView.load()
+            }
+        } else {
+            _ = self.webView
         }
-        // Once destruction is dispatched, replace the document even if cancellation arrives.
-        // Reload
-        try self.webView.load()
         try await self.waitUntilReady()
     }
     

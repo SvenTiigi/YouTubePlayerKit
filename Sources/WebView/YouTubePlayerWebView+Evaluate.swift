@@ -19,12 +19,27 @@ extension YouTubePlayerWebView {
                 reason: "YouTubePlayer deallocated"
             )
         }
+        let documentID = self.documentID
         do {
             try Task.checkCancellation()
             if player.state.isIdle {
                 try await player.waitUntilReady()
             }
             try Task.checkCancellation()
+            guard self.documentID == documentID else {
+                throw CancellationError()
+            }
+            // A video error may be recovered by cueing another source. A failed
+            // document has no usable JavaScript bridge until the next load.
+            if let error = player.state.error {
+                switch error {
+                case .setupFailed, .didFailNavigation, .didFailProvisionalNavigation,
+                     .webContentProcessDidTerminate, .iFrameApiFailedToLoad:
+                    throw error
+                default:
+                    break
+                }
+            }
         } catch let error as YouTubePlayer.APIError {
             throw error
         } catch {
@@ -68,6 +83,9 @@ extension YouTubePlayerWebView {
         do {
             // Try to evaluate the JavaScript
             javaScriptResponse = try await self.evaluateJavaScriptAsync(javaScriptContent)
+            guard self.documentID == documentID else {
+                throw CancellationError()
+            }
         } catch {
             // Initialize API error
             let apiError = YouTubePlayer.APIError(

@@ -21,6 +21,8 @@ extension YouTubePlayerWebKitTests.NavigationTests {
         arguments: [
             "about:blank",
             "https://www.youtube.com/embed/video",
+            "https://www.youtube-nocookie.com/embed/video?autoplay=0",
+            "https://pubads.g.doubleclick.net/pagead/conversion/123",
             "https://accounts.google.com/o/oauth2/auth",
             "https://content.googleapis.com/static/proxy.html",
             "https://tpc.googlesyndication.com/sodar/example.html",
@@ -56,12 +58,22 @@ extension YouTubePlayerWebKitTests.NavigationTests {
         #expect(policy == .cancel)
     }
 
-    @Test("External HTTP navigation is cancelled and routed to the injected action exactly once")
-    func routesExternalNavigation() async throws {
+    @Test(
+        "External HTTP navigation is cancelled and routed to the injected action exactly once",
+        arguments: [
+            "https://example.org/article",
+            "https://www-youtube.com/embed/video",
+            "https://accounts-google.com/o/oauth2/auth",
+            "https://content.googleapis.com/static/proxy.html.example"
+        ]
+    )
+    func routesExternalNavigation(
+        urlString: String
+    ) async throws {
         var openedURLs: [URL] = []
         let fixture = YouTubePlayerTestFixture(openURLAction: .init { url, _ in openedURLs.append(url) })
         try await fixture.waitUntilReady()
-        let url = try #require(URL(string: "https://example.org/article"))
+        let url = try #require(URL(string: urlString))
         let policy = await fixture.player.webView.webView(
             fixture.player.webView,
             decidePolicyFor: TestNavigationAction(url: url)

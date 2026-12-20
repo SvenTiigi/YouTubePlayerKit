@@ -21,6 +21,9 @@ final class YouTubePlayerWebView: WKWebView {
     /// The identifier of the currently requested HTML document.
     private(set) var documentID = UUID()
 
+    /// Used to discard late navigation failures from a replaced document.
+    private(set) weak var documentNavigation: WKNavigation?
+
     /// The cancellables.
     private var cancellables = Set<AnyCancellable>()
     
@@ -80,8 +83,6 @@ final class YouTubePlayerWebView: WKWebView {
         )
         // Setup
         self.setup(using: player)
-        // Load
-        try? self.load()
     }
     
     /// Initializer with NSCoder is unavailable.
@@ -258,10 +259,24 @@ extension YouTubePlayerWebView {
             throw error
         }
         // Load HTML string
-        self.loadHTMLString(
+        self.documentNavigation = self.loadHTMLString(
             htmlString,
             baseURL: player.parameters.originURL
         )
+        self.scheduleReadinessCheck()
+    }
+
+    /// Reports a missing callback even when the app only observes state and sends no commands.
+    /// A late onReady can still recover. Each check belongs to exactly one document.
+    func scheduleReadinessCheck(
+        after interval: TimeInterval = 45
+    ) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + interval) { [weak self, documentID] in
+            guard let self, self.documentID == documentID, self.player?.state.isIdle == true else {
+                return
+            }
+            self.player?.update(state: .error(.iFrameApiFailedToLoad))
+        }
     }
     
 }
@@ -291,8 +306,8 @@ private extension YouTubePlayerWebView {
             return
         }
         // Default-provider callbacks carry their document identity. Custom providers may omit it.
-        if let documentID = body["documentID"] as? String,
-           documentID != self.documentID.uuidString {
+        if let documentID = body["documentID"],
+           documentID as? String != self.documentID.uuidString {
             return
         }
         let youTubePlayerEventName = YouTubePlayer.Event.Name(rawValue: rawEventName)

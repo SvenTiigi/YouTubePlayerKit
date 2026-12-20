@@ -43,7 +43,7 @@ public final class YouTubePlayer: ObservableObject {
             // Send object will change
             self.objectWillChange.send()
             // Reload the web view to apply the new parameters
-            try? self.webView.load()
+            try? self.loadedWebView?.load()
         }
     }
     
@@ -64,9 +64,16 @@ public final class YouTubePlayer: ObservableObject {
     /// The playback state subject.
     private(set) lazy var playbackStateSubject = CurrentValueSubject<PlaybackState?, Never>(nil)
     
-    /// The YouTube player web view.
-    private(set) lazy var webView: YouTubePlayerWebView = {
+    /// The web view, if a document has been requested.
+    private(set) var loadedWebView: YouTubePlayerWebView?
+
+    /// Installs the bridge before loading so synchronous setup errors can be observed safely.
+    var webView: YouTubePlayerWebView {
+        if let loadedWebView = self.loadedWebView {
+            return loadedWebView
+        }
         let webView = YouTubePlayerWebView(player: self)
+        self.loadedWebView = webView
         self.webViewEventSubscription = webView
             .eventSubject
             .sink { [weak self] event in
@@ -74,8 +81,9 @@ public final class YouTubePlayer: ObservableObject {
                     webViewEvent: event
                 )
             }
+        try? webView.load()
         return webView
-    }()
+    }
     
     /// The YouTubePlayer WebView Event Subscription
     private var webViewEventSubscription: AnyCancellable?
@@ -365,9 +373,13 @@ private extension YouTubePlayer {
             // Send PlaybackState
             self.update(playbackState: playbackState)
         case .reloadRequired:
-            // Reload player
+            // Replacing a failed document must not retain an offline player awaiting onReady.
+            let documentID = self.loadedWebView?.documentID
             Task { [weak self] in
-                try? await self?.reload()
+                guard let webView = self?.loadedWebView, webView.documentID == documentID else {
+                    return
+                }
+                try? webView.load()
             }
         default:
             break

@@ -15,6 +15,9 @@ extension YouTubePlayerWebView: WKNavigationDelegate {
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
+        guard navigation == nil || navigation === self.documentNavigation else {
+            return
+        }
         self.eventSubject.send(
             .didFailProvisionalNavigation(error)
         )
@@ -33,6 +36,9 @@ extension YouTubePlayerWebView: WKNavigationDelegate {
         didFail navigation: WKNavigation!,
         withError error: Error
     ) {
+        guard navigation == nil || navigation === self.documentNavigation else {
+            return
+        }
         self.eventSubject.send(
             .didFailNavigation(error)
         )
@@ -58,36 +64,17 @@ extension YouTubePlayerWebView: WKNavigationDelegate {
         self.player?
             .logger()?
             .debug("WKWebView navigate to \(url, privacy: .public)")
-        // Verify url is not about:blank
-        guard url.absoluteString != "about:blank" else {
-            // Otherwise allow navigation
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             return .allow
         }
-        // Check if Request URL host is equal to origin URL host
-        if url.host?.lowercased() == self.player?.parameters.originURL?.host?.lowercased() {
-            // Allow navigation action
+        if let origin = self.player?.parameters.originURL,
+           origin.scheme?.lowercased() == scheme,
+           origin.host?.lowercased() == url.host?.lowercased(),
+           origin.port == url.port {
             return .allow
         }
-        // Verify URL scheme is http or https
-        guard url.scheme == "http" || url.scheme == "https" else {
-            // Otherwise allow navigation action
+        if Self.isPlayerResource(url) {
             return .allow
-        }
-        // For each valid URL RegularExpression
-        for validURLRegularExpression in Self.validURLRegularExpressions {
-            // Find first match in URL
-            let match = validURLRegularExpression.firstMatch(
-                in: url.absoluteString,
-                range: .init(
-                    url.absoluteString.startIndex...,
-                    in: url.absoluteString
-                )
-            )
-            // Check if a match is available
-            if match != nil {
-                // Allow navigation action
-                return .allow
-            }
         }
         // Open the URL asynchronously on the inherited main actor.
         Task(priority: .userInitiated) { [weak self] in
@@ -119,24 +106,33 @@ extension YouTubePlayerWebView: WKNavigationDelegate {
     
 }
 
-// MARK: - YouTubePlayerWebView+validURLRegularExpressions
+// MARK: - Player Resources
 
 private extension YouTubePlayerWebView {
-    
-    /// The valid URL RegularExpressions
-    /// - SeeAlso: https://github.com/youtube/youtube-ios-player-helper/blob/f57129cd4380ec0a74dd3a59da3270a1d653d59b/Sources/YTPlayerView.m#L59-L63
-    static let validURLRegularExpressions: [NSRegularExpression] = [
-        "^http(s)://(www.)youtube.com/embed/(.*)$",
-        "^http(s)://pubads.g.doubleclick.net/pagead/conversion/",
-        "^http(s)://accounts.google.com/o/oauth2/(.*)$",
-        "^https://content.googleapis.com/static/proxy.html(.*)$",
-        "^https://tpc.googlesyndication.com/sodar/(.*).html$"
-    ]
-    .compactMap { pattern in
-        try? .init(
-            pattern: pattern,
-            options: .caseInsensitive
-        )
+
+    /// Matches the service host separately from its path and query.
+    static func isPlayerResource(
+        _ url: URL
+    ) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              url.port == nil || url.port == 443,
+              let host = url.host?.lowercased() else {
+            return false
+        }
+        switch host {
+        case "www.youtube.com", "www.youtube-nocookie.com":
+            return url.path.hasPrefix("/embed/")
+        case "pubads.g.doubleclick.net":
+            return url.path.hasPrefix("/pagead/conversion/")
+        case "accounts.google.com":
+            return url.path.hasPrefix("/o/oauth2/")
+        case "content.googleapis.com":
+            return url.path == "/static/proxy.html"
+        case "tpc.googlesyndication.com":
+            return url.path.hasPrefix("/sodar/") && url.path.hasSuffix(".html")
+        default:
+            return false
+        }
     }
-    
+
 }

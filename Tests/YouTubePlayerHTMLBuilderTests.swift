@@ -4,6 +4,20 @@ import Testing
 
 struct YouTubePlayerHTMLBuilderTests {
 
+    @Test("Saved 2.x HTML settings migrate to the script message bridge")
+    func decodesLegacyBuilder() throws {
+        let json = """
+        {
+            "youTubePlayerJavaScriptVariableName": "custom",
+            "youTubePlayerEventCallbackURLScheme": "youtubeplayer",
+            "youTubePlayerEventCallbackDataParameterName": "data",
+            "youTubePlayerIframeAPISourceURL": "https://www.youtube.com/iframe_api"
+        }
+        """
+        let builder = try JSONDecoder().decode(YouTubePlayer.HTMLBuilder.self, from: Data(json.utf8))
+        #expect(builder == .init(youTubePlayerJavaScriptVariableName: "custom"))
+    }
+
     @Test("Custom subscription configuration survives encoding")
     func encodesAdditionalSubscriptions() throws {
         let builder = YouTubePlayer.HTMLBuilder(

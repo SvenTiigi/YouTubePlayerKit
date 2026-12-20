@@ -57,6 +57,23 @@ extension YouTubePlayerWebKitTests.CommandTests {
         ])
     }
 
+    @Test("A transient undefined time after cue is retried without substituting zero")
+    func readsTimeAfterCue() async throws {
+        let fixture = YouTubePlayerTestFixture()
+        try await fixture.waitUntilReady()
+        try await fixture.player.cue(source: .video(id: "first"), startTime: .init(value: 12, unit: .seconds))
+        try await fixture.evaluate(
+            """
+            let attempts = 0;
+            Object.defineProperty(testPlayerResults, 'getCurrentTime', {
+                get() { return ++attempts === 1 ? undefined : 12; }
+            });
+            """
+        )
+        #expect(try await fixture.player.getCurrentTime().value == 12)
+        #expect(try await fixture.value(for: "attempts", as: Int.self) == 2)
+    }
+
     @Test("Relative seeking combines the current time with the requested duration")
     func seeksRelativeToCurrentTime() async throws {
         let fixture = YouTubePlayerTestFixture()
