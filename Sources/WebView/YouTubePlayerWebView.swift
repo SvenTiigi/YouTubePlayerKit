@@ -21,6 +21,9 @@ final class YouTubePlayerWebView: WKWebView {
     /// The frame changes subject.
     private lazy var frameChangesSubject = PassthroughSubject<CGRect, Never>()
     
+    /// The identifier of the currently requested HTML document.
+    private(set) var documentID = UUID()
+
     /// The cancellables.
     private var cancellables = Set<AnyCancellable>()
     
@@ -243,6 +246,9 @@ extension YouTubePlayerWebView {
                 reason: "YouTubePlayer deallocated"
             )
         }
+        self.documentID = UUID()
+        player.update(state: .idle)
+        player.update(playbackState: nil)
         // Declare HTML string
         let htmlString: String
         do {
@@ -257,11 +263,11 @@ extension YouTubePlayerWebView {
                 )
             )
             // Try to build HTML string.
-            htmlString = try player
-                .configuration
-                .htmlBuilder(
-                    jsonEncodedPlayerOptionsString: jsonEncodedPlayerOptionsString
-                )
+            var htmlBuilder = player.configuration.htmlBuilder
+            htmlBuilder.documentID = self.documentID
+            htmlString = try htmlBuilder(
+                jsonEncodedPlayerOptionsString: jsonEncodedPlayerOptionsString
+            )
             // Log player options
             player
                 .logger()?
@@ -273,8 +279,8 @@ extension YouTubePlayerWebView {
                 )
         } catch {
             // Send error state
-            player.stateSubject.send(
-                .error(
+            player.update(
+                state: .error(
                     .setupFailed(error)
                 )
             )
@@ -311,6 +317,11 @@ private extension YouTubePlayerWebView {
                 .logger()?
                 .error("Received bad YouTube Player Event\n\(.init(describing: scriptMessage.body), privacy: .public)")
             // Return out of function
+            return
+        }
+        // Default-provider callbacks carry their document identity. Custom providers may omit it.
+        if let documentID = body["documentID"] as? String,
+           documentID != self.documentID.uuidString {
             return
         }
         let youTubePlayerEventName = YouTubePlayer.Event.Name(rawValue: rawEventName)

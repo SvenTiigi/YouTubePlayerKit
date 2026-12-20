@@ -14,7 +14,7 @@ public extension YouTubePlayer {
         
         // MARK: Properties
         
-        /// The YouTube player JavaScrpt variable name.
+        /// The YouTube player global JavaScript property name.
         public var youTubePlayerJavaScriptVariableName: String
         
         /// The nonempty YouTube player script message handler name.
@@ -31,11 +31,14 @@ public extension YouTubePlayer {
         /// - Important: Please be cautious when providing a custom `HTMLProvider`. It is recommended to stick with the default implementation. However, if you want full control, you can provide a custom implementation.
         public var htmlProvider: HTMLProvider
         
+        /// Identifies callbacks belonging to a document loaded by the WebView.
+        var documentID: UUID?
+
         // MARK: Initializer
         
         /// Creates a new instance of ``YouTubePlayer/HTMLBuilder``
         /// - Parameters:
-        ///   - youTubePlayerJavaScriptVariableName: The YouTube player JavaScrpt variable name. Default value `youtubePlayer`
+        ///   - youTubePlayerJavaScriptVariableName: The YouTube player global JavaScript property name. Default value `youtubePlayer`
         ///   - youTubePlayerScriptMessageHandlerName: The YouTube player script message handler name. Default value `youtubePlayerScriptMessageHandler`
         ///   - additionalEventNames: Additional YouTube IFrame API events to subscribe to. Default value `.init()`
         ///   - youTubePlayerIframeAPISourceURL: The YouTube player iFrame API source URL. Default value `https://www.youtube.com/iframe_api`
@@ -65,7 +68,7 @@ public extension YouTubePlayer.HTMLBuilder {
     
     /// Builds the HTML.
     /// - Parameter jsonEncodedPlayerOptionsString: The JSON encoded YouTube player options string.
-    /// - Throws: An error if the handler name is empty or the HTML provider fails.
+    /// - Throws: An error if a configured name is empty or the HTML provider fails.
     func callAsFunction(
         jsonEncodedPlayerOptionsString: YouTubePlayer.Options.JSONEncodedString
     ) throws -> String {
@@ -173,6 +176,8 @@ public extension YouTubePlayer.HTMLBuilder {
             let messageHandlerName = try Self.javaScriptString(htmlBuilder.youTubePlayerScriptMessageHandlerName)
             let eventNamesJSON = try Self.javaScriptString(eventNames)
             let playerVariableName = try Self.javaScriptString(htmlBuilder.youTubePlayerJavaScriptVariableName)
+            let playerOptionsJSON = try Self.javaScriptString(jsonEncodedPlayerOptionsString)
+            let documentID = try Self.javaScriptString(htmlBuilder.documentID?.uuidString)
             return """
             <!DOCTYPE html>
             <html>
@@ -204,14 +209,12 @@ public extension YouTubePlayer.HTMLBuilder {
             </head>
             <body>
                 <div class="player-container">
-                    <div id="\(htmlBuilder.youTubePlayerJavaScriptVariableName)"></div>
+                    <div id="\(Self.htmlAttribute(htmlBuilder.youTubePlayerJavaScriptVariableName))"></div>
                 </div>
             
                 <script>
-                    var \(htmlBuilder.youTubePlayerJavaScriptVariableName);
-
                     function onYouTubeIframeAPIReady() {
-                        const playerOptions = \(jsonEncodedPlayerOptionsString);
+                        const playerOptions = JSON.parse(\(playerOptionsJSON));
                         playerOptions.events = Object.fromEntries(
                             \(eventNamesJSON).map(eventName => [
                                 eventName,
@@ -232,6 +235,7 @@ public extension YouTubePlayer.HTMLBuilder {
                     function sendYouTubePlayerEvent(eventName, event) {
                         window.webkit.messageHandlers[\(messageHandlerName)].postMessage(
                             {
+                                documentID: \(documentID),
                                 \(YouTubePlayer.Event.CodingKeys.name.stringValue): eventName,
                                 \(YouTubePlayer.Event.CodingKeys.data.stringValue): (event == null || event.data == null) ? null : (typeof event.data === 'object' ? JSON.stringify(event.data) : String(event.data))
                             }
@@ -239,7 +243,7 @@ public extension YouTubePlayer.HTMLBuilder {
                     }
 
                 </script>
-                <script src="\(htmlBuilder.youTubePlayerIframeAPISourceURL)"
+                <script src="\(Self.htmlAttribute(htmlBuilder.youTubePlayerIframeAPISourceURL.absoluteString))"
                     onerror="sendYouTubePlayerEvent('\(YouTubePlayer.Event.Name.iFrameApiFailedToLoad.rawValue)')">
                 </script>
             </body>
@@ -254,9 +258,14 @@ public extension YouTubePlayer.HTMLBuilder {
 
 extension YouTubePlayer.HTMLBuilder {
 
-    /// Validates the message handler name before building HTML or registering with WebKit.
-    /// - Throws: An API error if the message handler name is empty.
+    /// Validates names before building HTML or registering with WebKit.
+    /// - Throws: An API error if a configured name is empty.
     func validate() throws(YouTubePlayer.APIError) {
+        guard !self.youTubePlayerJavaScriptVariableName.isEmpty else {
+            throw .init(
+                reason: "The YouTube player JavaScript variable name must not be empty."
+            )
+        }
         guard !self.youTubePlayerScriptMessageHandlerName.isEmpty else {
             throw .init(
                 reason: "The YouTube player script message handler name must not be empty."
@@ -269,6 +278,19 @@ extension YouTubePlayer.HTMLBuilder {
 // MARK: - JavaScript Encoding
 
 private extension YouTubePlayer.HTMLBuilder {
+
+    /// Escapes a value for a double-quoted HTML attribute.
+    /// - Parameter value: The attribute value.
+    /// - Returns: An HTML-safe attribute value.
+    static func htmlAttribute(
+        _ value: String
+    ) -> String {
+        return value
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
 
     /// Encodes a value for use inside an HTML script element.
     /// - Parameter value: The value to encode as JSON.

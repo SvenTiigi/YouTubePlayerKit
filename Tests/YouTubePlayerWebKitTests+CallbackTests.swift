@@ -237,15 +237,21 @@ extension YouTubePlayerWebKitTests.CallbackTests {
         #expect(fixture.events.isEmpty)
     }
 
-    @Test("Keeps a custom player variable separate from local initialization options")
-    func initializesPlayerNamedPlayerOptions() async throws {
-        let fixture = CallbackFixture(variableName: "playerOptions")
+    @Test(
+        "Custom player names remain data and do not collide with local options",
+        arguments: ["playerOptions", "player-name", "player\"</script><script>window.injected=true</script>", "播放器🌍"]
+    )
+    func initializesCustomPlayerVariable(
+        variableName: String
+    ) async throws {
+        let fixture = CallbackFixture(variableName: variableName)
+        let encodedName = String(decoding: try JSONEncoder().encode(variableName), as: UTF8.self)
         try await fixture.waitForPage()
         try await fixture.initializeAPI()
         try await fixture.evaluate(
             """
             sendYouTubePlayerEvent('onFutureEvent', {
-                data: typeof window.playerOptions.setSize === 'function'
+                data: typeof window[\(encodedName)].setSize === 'function' && window.injected !== true
             });
             """
         )

@@ -203,7 +203,7 @@ public extension YouTubePlayer.JavaScript {
     /// Returns a JavaScript which invokes the given function with its parameters on the YouTube player JavaScript variable.
     /// - Parameters:
     ///   - functionName: The name of the function to invoke.
-    ///   - parameters: The parameters. Default value `.init()`
+    ///   - parameters: Raw JavaScript expressions. Strings must already be quoted and escaped. Default value `.init()`
     static func youTubePlayer(
         functionName: String,
         parameters: [LosslessStringConvertible] = .init()
@@ -239,10 +239,7 @@ public extension YouTubePlayer.JavaScript {
         self.youTubePlayer(
             functionName: functionName,
             parameters: [
-                String(
-                    decoding: try jsonEncoder.encode(jsonParameter),
-                    as: UTF8.self
-                )
+                try self.encodeParameter(jsonParameter, using: jsonEncoder)
             ]
         )
     }
@@ -275,4 +272,29 @@ public extension YouTubePlayer.JavaScript {
         )
     }
     
+}
+
+// MARK: - JSON Arguments
+
+extension YouTubePlayer.JavaScript {
+
+    /// Encodes an argument without allowing its data to be interpreted as a variable placeholder.
+    /// - Parameters:
+    ///   - parameter: The JSON-encodable argument.
+    ///   - encoder: The encoder used for the argument.
+    static func encodeParameter(
+        _ parameter: some Encodable,
+        using encoder: JSONEncoder
+    ) throws -> String {
+        var json = String(decoding: try encoder.encode(parameter), as: UTF8.self)
+        for variable in Variable.allCases {
+            // Escape the first underscore in JSON strings while preserving their decoded value.
+            json = json.replacingOccurrences(
+                of: variable.placeholderRawValue,
+                with: "\\u005F" + variable.placeholderRawValue.dropFirst()
+            )
+        }
+        return json
+    }
+
 }

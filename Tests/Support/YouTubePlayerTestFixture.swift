@@ -56,6 +56,19 @@ final class YouTubePlayerTestFixture {
                                 getVideoUrl: 'https://www.youtube.com/watch?v=first',
                                 getVideoData: {video_id: 'first', title: 'Fixture', author: 'Author'}
                             };
+                            const officialMethods = new Set([
+                                'setSize', 'destroy', 'playVideo', 'pauseVideo', 'stopVideo', 'seekTo',
+                                'cueVideoById', 'loadVideoById', 'cuePlaylist', 'loadPlaylist',
+                                'nextVideo', 'previousVideo', 'playVideoAt', 'setLoop', 'setShuffle',
+                                'mute', 'unMute', 'isMuted', 'getVolume', 'setVolume',
+                                'getCurrentTime', 'getDuration', 'getPlayerState', 'getVideoLoadedFraction',
+                                'getPlaybackRate', 'setPlaybackRate', 'getAvailablePlaybackRates',
+                                'getOptions', 'getOption', 'setOption', 'getPlaylist', 'getPlaylistIndex',
+                                'getVideoUrl', 'getVideoEmbedCode'
+                            ]);
+                            const experimentalMethods = new Set([
+                                'getPlaylistId', 'getVideoData', 'isVideoInfoVisible', 'showVideoInfo', 'hideVideoInfo'
+                            ]);
                             window.YT = {
                                 Player: function(element, options) {
                                     window.testPlayerOptions = options;
@@ -63,6 +76,9 @@ final class YouTubePlayerTestFixture {
                                         get: function(target, name) {
                                             if (name === 'playerInfo') {
                                                 return window.testPlayerResults.playerInfo;
+                                            }
+                                            if (!officialMethods.has(name) && !experimentalMethods.has(name)) {
+                                                throw new Error('Unsupported fixture API method: ' + String(name));
                                             }
                                             return function(...args) {
                                                 window.testPlayerCalls.push({name, arguments: args});

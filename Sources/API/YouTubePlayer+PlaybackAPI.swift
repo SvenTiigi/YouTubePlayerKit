@@ -115,23 +115,48 @@ public extension YouTubePlayer {
         )
     }
     
-    /// A Publisher that emits the current elapsed time in seconds since the video started playing.
-    /// - Warning: This Publisher relies on the unoffical `.videoProgress` event and its behavior and availability may change.
+    /// A Publisher that emits the current elapsed playback time using the official `getCurrentTime` API.
+    ///
+    /// Queries immediately when ready and every 250 milliseconds while subscribed and ready,
+    /// including while paused so seeking remains observable. Consecutive duplicate values are omitted.
+    /// Subscribers to the same publisher instance share polling. Cancelling the last subscription
+    /// stops the timer and any pending getter. Failed queries are skipped and retried on the next tick.
     var currentTimePublisher: some Publisher<Measurement<UnitDuration>, Never> {
-        self.eventPublisher
-            .compactMap { event in
-                guard event.name == .videoProgress,
-                      let videoProgressInSeconds = event.data?.value(as: Double.self) else {
-                    return nil
+        self.statePublisher
+            .map { state -> AnyPublisher<Void, Never> in
+                guard state == .ready else {
+                    return Empty().eraseToAnyPublisher()
                 }
-                return .init(
-                    value: videoProgressInSeconds,
-                    unit: .seconds
-                )
+                return Timer.publish(every: 0.25, on: .main, in: .common)
+                    .autoconnect()
+                    .map { _ in }
+                    .prepend(())
+                    .eraseToAnyPublisher()
             }
+            .switchToLatest()
+            .flatMap(maxPublishers: .max(1)) { [weak self] _ -> AnyPublisher<Measurement<UnitDuration>, Never> in
+                guard let self, self.state == .ready else {
+                    return Empty().eraseToAnyPublisher()
+                }
+                let documentID = self.webView.documentID
+                return self.valuePublisher { player in
+                    guard player.state == .ready, player.webView.documentID == documentID else {
+                        throw CancellationError()
+                    }
+                    let time = try await player.getCurrentTime()
+                    guard player.state == .ready, player.webView.documentID == documentID else {
+                        throw CancellationError()
+                    }
+                    return time
+                }
+                .eraseToAnyPublisher()
+            }
+            .removeDuplicates()
+            .share()
     }
-    
+
     /// Returns the current playback metadata.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     func getPlaybackMetadata() async throws(APIError) -> PlaybackMetadata {
         try await self.evaluate(
             javaScript: .youTubePlayer(
@@ -179,7 +204,6 @@ public extension YouTubePlayer {
 public extension YouTubePlayer {
     
     /// A Publisher that emits whenever autoplay or scripted video playback features were blocked.
-    /// - Warning: This Publisher relies on the unoffical `.onAutoplayBlocked` event and its behavior and availability may change.
     var autoplayBlockedPublisher: some Publisher<Void, Never> {
         self.eventPublisher
             .filter { $0.name == .autoplayBlocked }
@@ -420,6 +444,7 @@ public extension YouTubePlayer {
 public extension YouTubePlayer {
     
     /// Returns a Boolean indicating if the detailed video statistics and technical information are visible.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     func isStatsForNerdsVisible() async throws(APIError) -> Bool {
         try await self.evaluate(
             javaScript: .youTubePlayer(
@@ -430,6 +455,7 @@ public extension YouTubePlayer {
     }
     
     /// Toggles the visibility of detailed video statistics and technical information.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     ///
     /// This function controls the display of advanced video metrics, similar to YouTube's
     /// "Stats for Nerds" feature. When enabled, it shows technical details such as:
@@ -449,6 +475,7 @@ public extension YouTubePlayer {
     }
     
     /// Retrieve the YouTube player information.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     func getInformation() async throws(APIError) -> Information {
         try await self.evaluate(
             javaScript: .youTubePlayer(operator: "playerInfo"),

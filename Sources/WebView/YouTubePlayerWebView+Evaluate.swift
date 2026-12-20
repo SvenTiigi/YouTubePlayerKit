@@ -25,6 +25,8 @@ extension YouTubePlayerWebView {
                 try await player.waitUntilReady()
             }
             try Task.checkCancellation()
+        } catch let error as YouTubePlayer.APIError {
+            throw error
         } catch {
             throw .init(
                 underlyingError: error,
@@ -35,10 +37,22 @@ extension YouTubePlayerWebView {
         }
         // Ignore return value if response is void
         let javaScript = Response.self is Void.Type ? javaScript.ignoreReturnValue() : javaScript
+        let playerVariableName: String
+        do {
+            playerVariableName = String(
+                decoding: try JSONEncoder().encode(player.configuration.htmlBuilder.youTubePlayerJavaScriptVariableName),
+                as: UTF8.self
+            )
+        } catch {
+            throw .init(
+                underlyingError: error,
+                reason: "Failed to encode the player variable name."
+            )
+        }
         // Initialize the JavaScript content
         let javaScriptContent = javaScript.content(
             variableNames: [
-                .youTubePlayer: player.configuration.htmlBuilder.youTubePlayerJavaScriptVariableName
+                .youTubePlayer: "window[\(playerVariableName)]"
             ]
         )
         // Log JavaScript evaluation

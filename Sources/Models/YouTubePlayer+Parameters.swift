@@ -100,7 +100,9 @@ public extension YouTubePlayer {
         /// - Default: `false` (related videos from all channels are shown)
         public var restrictRelatedVideosToSameChannel: Bool?
         
-        /// The domain origin URL.
+        /// The domain origin URL, also used as the WebView's base URL to supply its HTTP Referer.
+        /// - Important: Use an HTTPS URL whose host identifies your app. The default uses the main bundle identifier.
+        /// Supply your app's identifier explicitly when the environment does not provide one.
         public var originURL: URL?
         
         /// Specifies the URL of the page containing the embedded player.
@@ -108,7 +110,7 @@ public extension YouTubePlayer {
         /// Used by YouTube Analytics to track video playback origin. Should match the actual URL
         /// where the player is embedded.
         /// - Important: Must be a valid URL for accurate analytics data collection.
-        /// - Note: This parameter provides additional context to YouTube Analytics but is not required.
+        /// - Note: This parameter provides analytics context and does not replace the HTTP Referer supplied through ``originURL``.
         public var referrerURL: URL?
 
         // MARK: Initializer
@@ -220,7 +222,7 @@ extension YouTubePlayer.Parameters: ExpressibleByURL {
             language: queryParameter(for: .language),
             captionLanguage: queryParameter(for: .captionLanguage),
             showCaptions: queryParameter(for: .showCaptions).flatMap(Bit.init)?.value,
-            restrictRelatedVideosToSameChannel: queryParameter(for: .restrictRelatedVideosToSameChannel).flatMap(Bit.init)?.value,
+            restrictRelatedVideosToSameChannel: queryParameter(for: .restrictRelatedVideosToSameChannel).flatMap(Bit.init).map { !$0.value },
             originURL: queryParameter(for: .origin).flatMap(URL.init) ?? Self.defaultOriginURL,
             referrerURL: queryParameter(for: .referrer).flatMap(URL.init)
         )
@@ -321,8 +323,8 @@ extension YouTubePlayer.Parameters: Decodable {
             language: container.decodeIfPresent(String.self, forKey: .language),
             captionLanguage: container.decodeIfPresent(String.self, forKey: .captionLanguage),
             showCaptions: container.decodeIfPresent(Bit.self, forKey: .showCaptions)?.value,
-            restrictRelatedVideosToSameChannel: container.decodeIfPresent(Bit.self, forKey: .restrictRelatedVideosToSameChannel)?.value,
-            originURL: container.decodeIfPresent(URL.self, forKey: .origin),
+            restrictRelatedVideosToSameChannel: container.decodeIfPresent(Bit.self, forKey: .restrictRelatedVideosToSameChannel).map { !$0.value },
+            originURL: container.decodeIfPresent(URL.self, forKey: .origin) ?? Self.defaultOriginURL,
             referrerURL: container.decodeIfPresent(URL.self, forKey: .referrer)
         )
     }
@@ -368,11 +370,29 @@ extension YouTubePlayer.Parameters: EncodableWithConfiguration {
         to encoder: Encoder,
         configuration: EncodingConfiguration
     ) throws {
+        /// Converts a duration without trapping on nonfinite or out-of-range values.
+        func seconds(
+            _ duration: Measurement<UnitDuration>,
+            for key: CodingKeys
+        ) throws -> Int {
+            let value = duration.converted(to: .seconds).value
+            guard value.isFinite, value >= 0,
+                  let seconds = Int(exactly: value.rounded(.towardZero)) else {
+                throw EncodingError.invalidValue(
+                    value,
+                    .init(
+                        codingPath: encoder.codingPath + [key],
+                        debugDescription: "Player times must be finite, nonnegative, representable whole seconds."
+                    )
+                )
+            }
+            return seconds
+        }
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(self.autoPlay.flatMap(Bit.init), forKey: .autoPlay)
         try container.encodeIfPresent(self.loopEnabled.flatMap(Bit.init), forKey: .loopEnabled)
-        try container.encodeIfPresent(self.startTime.flatMap { Int($0.converted(to: .seconds).value) }, forKey: .startTime)
-        try container.encodeIfPresent(self.endTime.flatMap { Int($0.converted(to: .seconds).value) }, forKey: .endTime)
+        try container.encodeIfPresent(self.startTime.map { try seconds($0, for: .startTime) }, forKey: .startTime)
+        try container.encodeIfPresent(self.endTime.map { try seconds($0, for: .endTime) }, forKey: .endTime)
         try container.encodeIfPresent(self.showControls.flatMap(Bit.init), forKey: .showControls)
         try container.encodeIfPresent(self.showFullscreenButton.flatMap(Bit.init), forKey: .showFullscreenButton)
         try container.encodeIfPresent(self.progressBarColor, forKey: .progressBarColor)
@@ -380,7 +400,7 @@ extension YouTubePlayer.Parameters: EncodableWithConfiguration {
         try container.encodeIfPresent(self.language, forKey: .language)
         try container.encodeIfPresent(self.captionLanguage, forKey: .captionLanguage)
         try container.encodeIfPresent(self.showCaptions.flatMap(Bit.init), forKey: .showCaptions)
-        try container.encodeIfPresent(self.restrictRelatedVideosToSameChannel.flatMap(Bit.init), forKey: .restrictRelatedVideosToSameChannel)
+        try container.encodeIfPresent(self.restrictRelatedVideosToSameChannel.map { Bit(!$0) }, forKey: .restrictRelatedVideosToSameChannel)
         try container.encodeIfPresent(self.originURL, forKey: .origin)
         try container.encodeIfPresent(self.referrerURL, forKey: .referrer)
         try container.encode(Bit(true), forKey: .enableJavaScriptAPI)

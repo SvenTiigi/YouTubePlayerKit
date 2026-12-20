@@ -105,16 +105,14 @@ extension YouTubePlayerWebKitTests.PublisherTests {
         #expect(events.map(\.name) == [.ready])
     }
 
-    @Test("Time, quality, volume, fullscreen, and autoplay publishers filter and convert their own events")
+    @Test("Quality, volume, fullscreen, and autoplay publishers filter and convert their own events")
     func filtersAndConvertsEventPayloads() async {
         let player = self.makePlayer()
-        var times: [Measurement<UnitDuration>] = []
         var qualities: [YouTubePlayer.PlaybackQuality] = []
         var volumes: [YouTubePlayer.VolumeState] = []
         var fullscreenStates: [YouTubePlayer.FullscreenState] = []
         var autoplayCount = 0
         let subscriptions: [AnyCancellable] = [
-            player.currentTimePublisher.sink { times.append($0) },
             player.playbackQualityPublisher.sink { qualities.append($0) },
             player.volumeStatePublisher.sink { volumes.append($0) },
             player.fullscreenStatePublisher.sink { fullscreenStates.append($0) },
@@ -136,7 +134,6 @@ extension YouTubePlayerWebKitTests.PublisherTests {
         self.send(.autoplayBlocked, to: player)
         self.send("onFutureEvent", data: "12.5", to: player)
         await self.flushEvents()
-        #expect(times == [.init(value: 12.5, unit: .seconds)])
         #expect(qualities == [.hd1080, .init(name: "future-quality")])
         #expect(volumes == [.init(isMuted: true, volume: 25, isUnstorable: false)])
         #expect(fullscreenStates == [.init(isFullscreen: true, videoID: "video", time: .init(value: 32.5, unit: .seconds))])
@@ -161,6 +158,75 @@ extension YouTubePlayerWebKitTests.PublisherTests {
         }
         await self.flushEvents()
         #expect(releasedPlayer == nil)
+    }
+
+    @Test("Current-time polling is deferred, shared, deduplicated, and cancelled with the last subscriber")
+    func pollsCurrentTimeWhileSubscribed() async throws {
+        let fixture = YouTubePlayerTestFixture()
+        try await fixture.waitUntilReady()
+        try await fixture.clearCalls()
+        let publisher = fixture.player.currentTimePublisher
+        await self.flushEvents()
+        #expect(try await fixture.calls().isEmpty)
+        var firstValues: [Double] = []
+        var secondValues: [Double] = []
+        let firstSubscription = publisher.sink { firstValues.append($0.value) }
+        let secondSubscription = publisher.sink { secondValues.append($0.value) }
+        defer {
+            firstSubscription.cancel()
+            secondSubscription.cancel()
+        }
+        try await self.waitUntil { firstValues == [30] && secondValues == [30] }
+        #expect(try await fixture.calls().map(\.name) == ["getCurrentTime"])
+        try await self.waitUntil { try await fixture.calls().count >= 2 }
+        #expect(firstValues == [30] && secondValues == [30])
+        firstSubscription.cancel()
+        try await fixture.setResult(42.5, for: "getCurrentTime")
+        try await self.waitUntil { secondValues == [30, 42.5] }
+        #expect(firstValues == [30])
+        secondSubscription.cancel()
+        await self.flushEvents()
+        let callsAfterCancellation = try await fixture.calls()
+        try await Task.sleep(nanoseconds: 550_000_000)
+        #expect(try await fixture.calls() == callsAfterCancellation)
+        #expect(secondValues == [30, 42.5])
+    }
+
+    @Test("Current-time polling waits for readiness, ignores unofficial events, and survives errors and reloads")
+    func resumesCurrentTimePolling() async throws {
+        let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+        try await fixture.waitForPage()
+        try await fixture.clearCalls()
+        var values: [Double] = []
+        let subscription = fixture.player.currentTimePublisher.sink { values.append($0.value) }
+        defer { subscription.cancel() }
+        try await fixture.emit(name: .videoProgress, data: 999)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(values.isEmpty)
+        #expect(try await fixture.calls().isEmpty)
+        try await fixture.setError("Temporary getter failure", for: "getCurrentTime")
+        try await fixture.emit(name: .ready)
+        try await self.waitUntil { try await !fixture.calls().isEmpty }
+        #expect(values.isEmpty)
+        try await fixture.setError(nil, for: "getCurrentTime")
+        try await self.waitUntil { values == [30] }
+        fixture.player.parameters.autoPlay = false
+        try await fixture.waitForPage()
+        try await fixture.clearCalls()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(try await fixture.calls().isEmpty)
+        try await fixture.setResult(10, for: "getCurrentTime")
+        try await fixture.emit(name: .ready)
+        try await self.waitUntil { values == [30, 10] }
+        try await fixture.emit(name: .error, data: 100)
+        try await self.waitUntil { fixture.player.state.isError }
+        await self.flushEvents()
+        let callsAfterError = try await fixture.calls()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(try await fixture.calls() == callsAfterError)
+        try await fixture.setResult(20, for: "getCurrentTime")
+        try await fixture.emit(name: .ready)
+        try await self.waitUntil { values == [30, 10, 20] }
     }
 
     @Test("Reading the playback-rate publisher does not start a getter before subscription")
@@ -227,7 +293,7 @@ extension YouTubePlayerWebKitTests.PublisherTests {
 
     @Test(
         "Async getter subscriptions support subscribing and cancelling from a background queue",
-        arguments: ["duration", "metadata", "rate"]
+        arguments: ["duration", "metadata", "rate", "time"]
     )
     func cancelsGetterFromBackgroundQueue(
         kind: String
@@ -240,6 +306,8 @@ extension YouTubePlayerWebKitTests.PublisherTests {
             let queue = DispatchQueue(label: "YouTubePlayerPublisherTests.subscription")
             let publisher: AnyPublisher<Void, Never>
             switch kind {
+            case "time":
+                publisher = fixture.player.currentTimePublisher.map { @Sendable _ in }.eraseToAnyPublisher()
             case "duration":
                 publisher = fixture.player.durationPublisher.map { @Sendable _ in }.eraseToAnyPublisher()
             case "metadata":
@@ -272,7 +340,7 @@ extension YouTubePlayerWebKitTests.PublisherTests {
 
     @Test(
         "Async getters deliver values after subscribing from a background queue",
-        arguments: ["duration", "metadata", "rate"]
+        arguments: ["duration", "metadata", "rate", "time"]
     )
     func deliversGetterFromBackgroundSubscription(
         kind: String
@@ -282,6 +350,9 @@ extension YouTubePlayerWebKitTests.PublisherTests {
         let publisher: AnyPublisher<String, Never>
         let expectedValue: String
         switch kind {
+        case "time":
+            publisher = fixture.player.currentTimePublisher.map { @Sendable in String($0.value) }.eraseToAnyPublisher()
+            expectedValue = "30.0"
         case "duration":
             publisher = fixture.player.durationPublisher.map { @Sendable in String($0.value) }.eraseToAnyPublisher()
             expectedValue = "120.0"
@@ -366,7 +437,7 @@ extension YouTubePlayerWebKitTests.PublisherTests {
 
     @Test(
         "Cancelling an idle async getter subscription releases its player",
-        arguments: ["duration", "metadata", "rate"]
+        arguments: ["duration", "metadata", "rate", "time"]
     )
     func cancelsPendingAsyncGetter(
         kind: String
@@ -378,6 +449,8 @@ extension YouTubePlayerWebKitTests.PublisherTests {
             releasedPlayer = fixture.player
             let publisher: AnyPublisher<Void, Never>
             switch kind {
+            case "time":
+                publisher = fixture.player.currentTimePublisher.map { _ in }.eraseToAnyPublisher()
             case "duration":
                 publisher = fixture.player.durationPublisher.map { _ in }.eraseToAnyPublisher()
             case "metadata":

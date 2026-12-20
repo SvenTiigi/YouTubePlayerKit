@@ -16,6 +16,76 @@ extension YouTubePlayerWebKitTests {
 
 extension YouTubePlayerWebKitTests.LifecycleTests {
 
+    @Test("Parameter changes reset readiness and playback before accepting new commands")
+    func resetsStateWhenParametersChange() async throws {
+        let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+        try await fixture.waitForPage()
+        try await fixture.emit(name: .ready)
+        try await fixture.waitUntilReady()
+        try await fixture.emit(name: .stateChange, data: 1)
+        try await self.waitUntil { fixture.player.isPlaying }
+        let oldDocumentID = fixture.player.webView.documentID
+        fixture.player.parameters.showControls = false
+        #expect(fixture.player.state == .idle)
+        #expect(fixture.player.playbackState == nil)
+        var completed = false
+        let task = Task {
+            try await fixture.player.play()
+            completed = true
+        }
+        defer { task.cancel() }
+        try await fixture.waitForPage()
+        try await fixture.evaluate(
+            """
+            window.webkit.messageHandlers.youtubePlayerScriptMessageHandler.postMessage({
+                documentID: '\(oldDocumentID.uuidString)', name: 'onReady', data: null
+            });
+            """
+        )
+        // A following current-document event gives WebKit time to deliver the stale callback.
+        try await fixture.emit(name: .stateChange, data: 5)
+        try await self.waitUntil { fixture.player.isCued }
+        #expect(fixture.player.state == .idle)
+        #expect(!completed)
+        #expect(try await fixture.calls().filter { $0.name == "playVideo" }.isEmpty)
+        try await fixture.emit(name: .ready)
+        try await self.waitUntil { completed }
+        try await task.value
+        #expect(try await fixture.calls().filter { $0.name == "playVideo" }.count == 1)
+    }
+
+    @Test("Object observation announces lifecycle and playback changes before mutation")
+    func observesPlayerState() async throws {
+        let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+        try await fixture.waitForPage()
+        var previousStates: [YouTubePlayer.State] = []
+        var previousPlaybackStates: [YouTubePlayer.PlaybackState?] = []
+        let subscription = fixture.player.objectWillChange.sink {
+            previousStates.append(fixture.player.state)
+            previousPlaybackStates.append(fixture.player.playbackState)
+        }
+        defer { subscription.cancel() }
+        try await fixture.emit(name: .ready)
+        try await fixture.waitUntilReady()
+        try await fixture.emit(name: .stateChange, data: 1)
+        try await self.waitUntil { fixture.player.isPlaying }
+        #expect(previousStates == [.idle, .ready])
+        #expect(previousPlaybackStates == [nil, nil])
+        try await fixture.emit(name: .stateChange, data: 1)
+        try await fixture.emit(name: .stateChange, data: 2)
+        try await self.waitUntil { fixture.player.isPaused }
+        #expect(previousPlaybackStates == [nil, nil, .playing])
+    }
+
+    @Test("Player option strings remain data when embedded in an HTML script")
+    func preservesUntrustedOptions() async throws {
+        let payload = "</script><script>window.injected = true;</script>\"'🌍\u{2028}\u{2029}"
+        let fixture = YouTubePlayerTestFixture(source: .video(id: payload))
+        try await fixture.waitUntilReady()
+        #expect(try await fixture.value(for: "window.testPlayerOptions.videoId", as: String.self) == payload)
+        #expect(try await fixture.value(for: "window.injected === true", as: Bool.self) == false)
+    }
+
     @Test("Commands wait for readiness and execute exactly once")
     func waitsBeforeExecutingCommands() async throws {
         let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
@@ -40,6 +110,96 @@ extension YouTubePlayerWebKitTests.LifecycleTests {
         try await self.waitUntil { result != nil }
         try #require(result).get()
         #expect(try await fixture.calls().map(\.name) == ["playVideo"])
+    }
+
+    @Test("Commands and reload time out without executing later or preventing recovery", .timeLimit(.minutes(1)))
+    func timesOutPendingOperations() async throws {
+        let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+        try await fixture.waitForPage()
+        let command = Task { try await fixture.player.play() }
+        let reload = Task { try await fixture.player.reload() }
+        defer {
+            command.cancel()
+            reload.cancel()
+        }
+        for task in [command, reload] {
+            await #expect {
+                try await task.value
+            } throws: { error in
+                guard let error = error as? YouTubePlayer.APIError else {
+                    return false
+                }
+                #expect((error.underlyingError as? URLError)?.code == .timedOut)
+                #expect(error.reason == "Timed out waiting for the YouTube player to become ready.")
+                #expect(error.javaScript == nil)
+                return true
+            }
+        }
+        #expect(fixture.player.state == .idle)
+        #expect(try await fixture.calls().allSatisfy { $0.name == "setSize" })
+        try await fixture.emit(name: .ready)
+        try await fixture.waitUntilReady()
+        #expect(try await fixture.calls().allSatisfy { $0.name == "setSize" })
+        try await fixture.player.play()
+        #expect(try await fixture.calls().filter { $0.name != "setSize" }.map(\.name) == ["playVideo"])
+    }
+
+    @Test("One readiness timeout does not cancel another wait")
+    func isolatesReadinessTimeouts() async throws {
+        let player = YouTubePlayer()
+        let shortWait = Task { try await player.waitUntilReady(timeout: .milliseconds(30)) }
+        let longWait = Task { try await player.waitUntilReady(timeout: .seconds(5)) }
+        defer {
+            shortWait.cancel()
+            longWait.cancel()
+        }
+        await #expect(throws: YouTubePlayer.APIError.self) {
+            try await shortWait.value
+        }
+        #expect(player.state == .idle)
+        player.update(state: .ready)
+        try await longWait.value
+    }
+
+    @Test("Repeated idle events do not extend the readiness deadline")
+    func boundsReadinessDespiteIdleEvents() async throws {
+        let player = YouTubePlayer()
+        var finished = false
+        let waiting = Task {
+            defer { finished = true }
+            try await player.waitUntilReady(timeout: .milliseconds(100))
+        }
+        let events = Task {
+            while !Task.isCancelled {
+                player.stateSubject.send(.idle)
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+        }
+        defer {
+            waiting.cancel()
+            events.cancel()
+        }
+        try await self.waitUntil { finished }
+        await #expect(throws: YouTubePlayer.APIError.self) {
+            try await waiting.value
+        }
+        #expect(player.state == .idle)
+    }
+
+    @Test("Timed-out readiness waits release the player and WebView")
+    func releasesTimedOutPlayer() async throws {
+        weak var releasedPlayer: YouTubePlayer?
+        weak var releasedWebView: YouTubePlayerWebView?
+        do {
+            let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+            try await fixture.waitForPage()
+            releasedPlayer = fixture.player
+            releasedWebView = fixture.player.webView
+            await #expect(throws: YouTubePlayer.APIError.self) {
+                try await fixture.player.waitUntilReady(timeout: .milliseconds(30))
+            }
+        }
+        try await self.waitUntil { releasedPlayer == nil && releasedWebView == nil }
     }
 
     @Test("Cancelling a readiness wait prevents later JavaScript execution")

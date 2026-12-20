@@ -8,8 +8,8 @@ public extension YouTubePlayer {
     /// - Parameters:
     ///   - source: The new YouTube player source to load.
     ///   - startTime: The start time. Default value `nil`
-    ///   - endTime: The end time. Default value `nil`
-    ///   - index: The index of a video in a playlist. Default value `nil`
+    ///   - endTime: The end time for a single video. Ignored for lists. Default value `nil`
+    ///   - index: The zero-based index in a list. Ignored for a single video. Default value `nil`
     func load(
         source: Source,
         startTime: Measurement<UnitDuration>? = nil,
@@ -36,8 +36,8 @@ public extension YouTubePlayer {
     /// - Parameters:
     ///   - source: The new YouTube player source to cue.
     ///   - startTime: The start time. Default value `nil`
-    ///   - endTime: The end time. Default value `nil`
-    ///   - index: The index of a video in a playlist. Default value `nil`
+    ///   - endTime: The end time for a single video. Ignored for lists. Default value `nil`
+    ///   - index: The zero-based index in a list. Ignored for a single video. Default value `nil`
     func cue(
         source: Source,
         startTime: Measurement<UnitDuration>? = nil,
@@ -81,10 +81,10 @@ private extension YouTubePlayer {
     }
     
     /// The LoadPlaylist Parameter
-    struct LoadPlaylistParameter: Encodable {
+    struct LoadPlaylistParameter<List: Encodable>: Encodable {
         
         /// The list
-        let list: String
+        let list: List
         
         /// The ListType
         let listType: Parameters.ListType
@@ -102,8 +102,8 @@ private extension YouTubePlayer {
     ///   - source: The YouTubePlayer Source
     ///   - javaScriptFunctionName: The JavaScript function name
     ///   - startTime: The start time. Default value `nil`
-    ///   - endTime: The end time. Default value `nil`
-    ///   - index: The index of a video in a playlist. Default value `nil`
+    ///   - endTime: The end time for a single video. Ignored for lists. Default value `nil`
+    ///   - index: The zero-based index in a list. Ignored for a single video. Default value `nil`
     func update(
         source: Source,
         javaScriptFunctionName: String,
@@ -125,7 +125,7 @@ private extension YouTubePlayer {
                         )
                     case .videos(let ids):
                         return LoadPlaylistParameter(
-                            list: ids.joined(separator: ","),
+                            list: ids,
                             listType: .playlist,
                             index: index,
                             startSeconds: startTime?.converted(to: .seconds).value

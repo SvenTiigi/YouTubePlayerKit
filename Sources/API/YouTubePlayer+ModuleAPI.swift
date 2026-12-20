@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 
 // MARK: - Module API
@@ -24,10 +23,10 @@ public extension YouTubePlayer {
         for module: Module
     ) async throws(APIError) -> [Module.Option] {
         try await self.evaluate(
-            javaScript: .youTubePlayer(
+            javaScript: try self.moduleJavaScript(
                 functionName: "getOptions",
                 parameters: [
-                    "'\(module.name)'"
+                    module.name
                 ]
             ),
             converter: .typeCast(
@@ -41,18 +40,19 @@ public extension YouTubePlayer {
     /// - Parameters:
     ///   - module: The module.
     ///   - option: The option.
-    ///   - value: The value.
+    ///   - value: The JSON-encodable value. Strings are passed as strings, never evaluated as JavaScript.
+    /// - Throws: An API error if encoding or evaluation fails.
     func setModuleOption(
         module: Module,
         option: Module.Option,
-        value: LosslessStringConvertible
+        value: some Encodable
     ) async throws(APIError) {
         try await self.evaluate(
-            javaScript: .youTubePlayer(
+            javaScript: try self.moduleJavaScript(
                 functionName: "setOption",
                 parameters: [
-                    "'\(module.name)'",
-                    "'\(option.name)'",
+                    module.name,
+                    option.name,
                     value
                 ]
             )
@@ -70,15 +70,45 @@ public extension YouTubePlayer {
         converter: JavaScriptEvaluationResponseConverter<Value>
     ) async throws(APIError) -> Value {
         try await self.evaluate(
-            javaScript: .youTubePlayer(
+            javaScript: try self.moduleJavaScript(
                 functionName: "getOption",
                 parameters: [
-                    "'\(module.name)'",
-                    "'\(option.name)'"
+                    module.name,
+                    option.name
                 ]
             ),
             converter: converter
         )
     }
     
+}
+
+// MARK: - Module Arguments
+
+private extension YouTubePlayer {
+
+    /// Builds a module call while preserving JSON argument types and escaping names.
+    /// - Parameters:
+    ///   - functionName: The module API function.
+    ///   - parameters: The arguments to encode individually.
+    func moduleJavaScript(
+        functionName: String,
+        parameters: [any Encodable]
+    ) throws(APIError) -> JavaScript {
+        do {
+            let encoder = JSONEncoder()
+            return .youTubePlayer(
+                functionName: functionName,
+                parameters: try parameters.map { parameter in
+                    try JavaScript.encodeParameter(parameter, using: encoder)
+                }
+            )
+        } catch {
+            throw .init(
+                underlyingError: error,
+                reason: "Failed to encode module arguments"
+            )
+        }
+    }
+
 }

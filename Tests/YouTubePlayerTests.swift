@@ -7,6 +7,22 @@ import Testing
 @MainActor
 struct YouTubePlayerTests {
 
+    @Test("Player identity remains stable across mutable settings")
+    func preservesIdentity() {
+        let player = YouTubePlayer()
+        let other = YouTubePlayer()
+        var players: Set<YouTubePlayer> = [player, other]
+        let originalHash = player.hashValue
+        #expect(player != other)
+        #expect(players.count == 2)
+        player.source = .video(id: "changed")
+        player.isLoggingEnabled.toggle()
+        #expect(player.hashValue == originalHash)
+        #expect(players.contains(player))
+        #expect(players.remove(player) === player)
+        #expect(players == [other])
+    }
+
     @Test(
         "Initialization applies explicit playback settings across fullscreen modes",
         arguments: [false, true],

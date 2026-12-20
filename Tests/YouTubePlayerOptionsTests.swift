@@ -7,6 +7,40 @@ import Testing
 struct YouTubePlayerOptionsTests {
 
     @Test(
+        "Related-video restrictions encode true as zero, false as one, and omit nil",
+        arguments: [true, false, nil] as [Bool?]
+    )
+    func encodesRelatedVideoRestriction(
+        isRestricted: Bool?
+    ) throws {
+        let object = try self.encode(
+            parameters: .init(restrictRelatedVideosToSameChannel: isRestricted)
+        )
+        let parameters = try #require(object["playerVars"] as? [String: Any])
+        #expect(parameters["rel"] as? Int == isRestricted.map { $0 ? 0 : 1 })
+    }
+
+    @Test(
+        "Invalid durations fail encoding instead of trapping",
+        arguments: [Double.nan, .infinity, -.infinity, .greatestFiniteMagnitude, Double(Int.max), -1],
+        [true, false]
+    )
+    func rejectsInvalidDurations(
+        value: Double,
+        isStartTime: Bool
+    ) {
+        let duration = Measurement(value: value, unit: UnitDuration.seconds)
+        #expect(throws: EncodingError.self) {
+            try self.encode(
+                parameters: .init(
+                    startTime: isStartTime ? duration : nil,
+                    endTime: isStartTime ? nil : duration
+                )
+            )
+        }
+    }
+
+    @Test(
         "Looping one video repeats its identifier through the playlist parameter",
         arguments: [true, false]
     )

@@ -209,7 +209,7 @@ extension YouTubePlayerWebKitTests.CommandTests {
         let fixture = YouTubePlayerTestFixture(source: .video(id: "original"))
         try await fixture.waitUntilReady()
         try await fixture.clearCalls()
-        let identifier = "video'\\\"🌍"
+        let identifier = "__YOUTUBEPLAYER__video'\\\"🌍"
         try await fixture.player.load(
             source: .video(id: identifier),
             startTime: .init(value: 1.5, unit: .minutes),
@@ -251,17 +251,17 @@ extension YouTubePlayerWebKitTests.CommandTests {
         )
         #expect(fixture.player.source == source)
         try await fixture.player.cue(source: source)
-        let list: String
+        let list: YouTubePlayerTestFixture.JSONValue
         let listType: String
         switch source {
         case .videos:
-            list = "first,second"
+            list = .array([.string("first"), .string("second")])
             listType = "playlist"
         case .playlist:
-            list = "PLfixture"
+            list = .string("PLfixture")
             listType = "playlist"
         case .channel:
-            list = "channel"
+            list = .string("channel")
             listType = "user_uploads"
         case .video:
             Issue.record("Unexpected single-video fixture")
@@ -269,13 +269,13 @@ extension YouTubePlayerWebKitTests.CommandTests {
         }
         #expect(try await fixture.calls() == [
             .init(name: "loadPlaylist", arguments: [.object([
-                "list": .string(list),
+                "list": list,
                 "listType": .string(listType),
                 "startSeconds": .number(1.5),
                 "index": .number(2)
             ])]),
             .init(name: "cuePlaylist", arguments: [.object([
-                "list": .string(list),
+                "list": list,
                 "listType": .string(listType)
             ])])
         ])
@@ -406,6 +406,62 @@ extension YouTubePlayerWebKitTests.CommandTests {
                 .string("captions"), .string("track"), .object(["languageCode": .string("de-DE")])
             ])
         ])
+    }
+
+    @Test(
+        "Module values preserve JSON types and escape names without executing strings",
+        arguments: [
+            YouTubePlayerTestFixture.JSONValue.string("de"),
+            .string("__YOUTUBEPLAYER__"),
+            .string("'); window.injected = true; //\n🌍"),
+            .bool(true),
+            .number(2),
+            .null,
+            .array([.string("de"), .string("en")]),
+            .object(["languageCode": .string("de")])
+        ]
+    )
+    func encodesModuleArguments(
+        value: YouTubePlayerTestFixture.JSONValue
+    ) async throws {
+        let fixture = YouTubePlayerTestFixture()
+        try await fixture.waitUntilReady()
+        try await fixture.clearCalls()
+        let module = YouTubePlayer.Module(name: "__YOUTUBEPLAYER__captions'\\\"\n🌍")
+        let option = YouTubePlayer.Module.Option(name: "'); window.injected = true; //")
+        _ = try await fixture.player.getModuleOptions(for: module)
+        try await fixture.player.setModuleOption(module: module, option: option, value: value)
+        try await fixture.setResult("result", for: "getOption")
+        let result: String = try await fixture.player.getModuleOption(
+            module: module,
+            option: option,
+            converter: .typeCast()
+        )
+        #expect(result == "result")
+        #expect(try await fixture.calls() == [
+            .init(name: "getOptions", arguments: [.string(module.name)]),
+            .init(name: "setOption", arguments: [.string(module.name), .string(option.name), value]),
+            .init(name: "getOption", arguments: [.string(module.name), .string(option.name)])
+        ])
+        #expect(try await fixture.value(for: "window.injected === undefined", as: Bool.self))
+    }
+
+    @Test("Unencodable module values preserve their error and never reach JavaScript")
+    func rejectsUnencodableModuleValue() async throws {
+        let fixture = YouTubePlayerTestFixture()
+        try await fixture.waitUntilReady()
+        try await fixture.clearCalls()
+        await #expect {
+            try await fixture.player.setModuleOption(module: .captions, option: .fontSize, value: Double.nan)
+        } throws: { error in
+            guard let error = error as? YouTubePlayer.APIError else {
+                return false
+            }
+            #expect(error.underlyingError is EncodingError)
+            #expect(error.reason == "Failed to encode module arguments")
+            return true
+        }
+        #expect(try await fixture.calls().isEmpty)
     }
 
     @Test("Module getters distinguish module enumeration from options and option values")

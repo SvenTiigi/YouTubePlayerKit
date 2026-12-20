@@ -92,7 +92,8 @@ public extension YouTubePlayer {
         )
     }
     
-    /// This function returns the identifier of the playlist video that is currently playing.
+    /// Returns the identifier of the current playlist.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     func getPlaylistID() async throws(APIError) -> Source.ID {
         try await self.evaluate(
             javaScript: .youTubePlayer(

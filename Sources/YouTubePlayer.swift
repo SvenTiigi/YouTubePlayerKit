@@ -69,7 +69,6 @@ public final class YouTubePlayer: ObservableObject {
         let webView = YouTubePlayerWebView(player: self)
         self.webViewEventSubscription = webView
             .eventSubject
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
                 self?.handle(
                     webViewEvent: event
@@ -192,50 +191,91 @@ extension YouTubePlayer: Identifiable {
 
 // MARK: - Equatable
 
-extension YouTubePlayer: @preconcurrency Equatable {
+extension YouTubePlayer: Equatable {
 
     /// Returns a Boolean value indicating whether two values are equal.
     /// - Parameters:
     ///   - lhs: A value to compare.
     ///   - rhs: Another value to compare.
-    public static func == (
+    nonisolated public static func == (
         lhs: YouTubePlayer,
         rhs: YouTubePlayer
     ) -> Bool {
-        lhs.source == rhs.source
-            && lhs.parameters == rhs.parameters
-            && lhs.configuration == rhs.configuration
-            && lhs.isLoggingEnabled == rhs.isLoggingEnabled
+        lhs === rhs
     }
 
 }
 
 // MARK: - Hashable
 
-extension YouTubePlayer: @preconcurrency Hashable {
+extension YouTubePlayer: Hashable {
     
     /// Hashes the essential components of this value by feeding them into the given hasher.
     /// - Parameter hasher: The hasher to use when combining the components of this instance.
-    public func hash(
+    nonisolated public func hash(
         into hasher: inout Hasher
     ) {
-        hasher.combine(self.source)
-        hasher.combine(self.parameters)
-        hasher.combine(self.configuration)
-        hasher.combine(self.isLoggingEnabled)
+        hasher.combine(self.id)
     }
     
+}
+
+// MARK: - State Observation
+
+extension YouTubePlayer {
+
+    /// Updates readiness and invalidates views before the state changes.
+    /// - Parameter state: The new player state.
+    func update(
+        state: State
+    ) {
+        guard self.state != state else {
+            return
+        }
+        self.objectWillChange.send()
+        self.stateSubject.send(state)
+    }
+
+    /// Updates playback and invalidates views before the state changes.
+    /// - Parameter playbackState: The new playback state, or nil for a new document.
+    func update(
+        playbackState: PlaybackState?
+    ) {
+        guard self.playbackState != playbackState else {
+            return
+        }
+        self.objectWillChange.send()
+        self.playbackStateSubject.send(playbackState)
+    }
+
 }
 
 // MARK: - Readiness
 
 extension YouTubePlayer {
 
-    /// Waits for the current document to become ready, propagating failure and cancellation.
-    /// - Throws: The player error, a cancellation error, or an error if observation ends early.
-    func waitUntilReady() async throws {
+    /// Waits for the current document to become ready, propagating failure, timeout, and cancellation.
+    /// - Parameter timeout: The maximum readiness wait. Default value 30 seconds.
+    /// - Throws: The player error, a cancellation error, or an API error if readiness times out.
+    func waitUntilReady(
+        timeout: DispatchQueue.SchedulerTimeType.Stride = .seconds(30)
+    ) async throws {
         try Task.checkCancellation()
-        for await state in self.stateSubject.values {
+        let states = self.stateSubject
+            .filter { !$0.isIdle }
+            .first()
+            .setFailureType(to: Swift.Error.self)
+            .timeout(
+                timeout,
+                scheduler: DispatchQueue.main,
+                customError: {
+                    APIError(
+                        underlyingError: URLError(.timedOut),
+                        reason: "Timed out waiting for the YouTube player to become ready."
+                    )
+                }
+            )
+        for try await state in states.values {
             try Task.checkCancellation()
             switch state {
             case .idle:
@@ -271,18 +311,18 @@ private extension YouTubePlayer {
             )
         case .didFailProvisionalNavigation(let error):
             // Send did fail provisional navigation error
-            self.stateSubject.send(
-                .error(.didFailProvisionalNavigation(error))
+            self.update(
+                state: .error(.didFailProvisionalNavigation(error))
             )
         case .didFailNavigation(let error):
             // Send did fail navigation error
-            self.stateSubject.send(
-                .error(.didFailNavigation(error))
+            self.update(
+                state: .error(.didFailNavigation(error))
             )
         case .webContentProcessDidTerminate:
             // Send web content process did terminate error
-            self.stateSubject.send(
-                .error(.webContentProcessDidTerminate)
+            self.update(
+                state: .error(.webContentProcessDidTerminate)
             )
         }
     }
@@ -296,17 +336,17 @@ private extension YouTubePlayer {
         switch playerEvent.name {
         case .iFrameApiFailedToLoad, .connectionIssue:
             // Send error state
-            self.stateSubject.send(.error(.iFrameApiFailedToLoad))
+            self.update(state: .error(.iFrameApiFailedToLoad))
         case .error:
             // Send error state
             playerEvent
                 .data?
                 .value(as: Int.self)
                 .flatMap(YouTubePlayer.Error.init)
-                .map { self.stateSubject.send(.error($0)) }
+                .map { self.update(state: .error($0)) }
         case .ready:
             // Send ready state
-            self.stateSubject.send(.ready)
+            self.update(state: .ready)
         case .stateChange:
             // Verify YouTubePlayer PlaybackState is available
             guard let playbackState = playerEvent
@@ -320,10 +360,10 @@ private extension YouTubePlayer {
             // and the state is currently set to error
             if playbackState != .unstarted, case .error = self.state {
                 // Send ready state as the player has recovered from an error
-                self.stateSubject.send(.ready)
+                self.update(state: .ready)
             }
             // Send PlaybackState
-            self.playbackStateSubject.send(playbackState)
+            self.update(playbackState: playbackState)
         case .reloadRequired:
             // Reload player
             Task { [weak self] in

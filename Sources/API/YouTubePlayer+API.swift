@@ -21,7 +21,7 @@ public extension YouTubePlayer {
 public extension YouTubePlayer {
     
     /// Evaluates the JavaScript and converts its response.
-    /// - Note: Cancellation is checked before dispatch. JavaScript already dispatched to WebKit may finish.
+    /// - Note: Waits up to 30 seconds for readiness. Cancellation is checked before dispatch. JavaScript already dispatched to WebKit may finish.
     /// - Parameters:
     ///   - javaScript: The JavaScript to evaluate.
     ///   - converter: The response converter.
@@ -54,7 +54,8 @@ public extension YouTubePlayer {
     
     /// Reloads the YouTube player.
     /// - Note: Once destruction is dispatched, the document is replaced even if the task is cancelled.
-    /// - Throws: A setup, player, or cancellation error.
+    /// - Throws: A setup, player, cancellation, or readiness timeout error.
+    /// - Important: Waits up to 30 seconds for the replacement document to become ready.
     func reload() async throws(Swift.Error) {
         try Task.checkCancellation()
         // An idle player may never become ready; reloading must not wait for the old document.
@@ -66,8 +67,6 @@ public extension YouTubePlayer {
             )
         }
         // Once destruction is dispatched, replace the document even if cancellation arrives.
-        // Send idle state
-        self.stateSubject.send(.idle)
         // Reload
         try self.webView.load()
         try await self.waitUntilReady()

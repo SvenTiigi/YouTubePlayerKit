@@ -26,6 +26,7 @@ public extension YouTubePlayer {
     }
     
     /// Sets the language of the captions.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     /// - Parameter languageCode: The language code.
     func setCaptions(
         languageCode: CaptionsLanguageCode
@@ -33,31 +34,12 @@ public extension YouTubePlayer {
         try await self.setModuleOption(
             module: .captions,
             option: .track,
-            value: String(
-                decoding: try { () throws(APIError) -> Data in
-                    struct LanguageCodeParameter: Encodable {
-                        let languageCode: CaptionsLanguageCode
-                    }
-                    do {
-                        return try JSONEncoder()
-                            .encode(
-                                LanguageCodeParameter(
-                                    languageCode: languageCode
-                                )
-                            )
-                    } catch {
-                        throw .init(
-                            underlyingError: error,
-                            reason: "Failed to encode language code parameter"
-                        )
-                    }
-                }(),
-                as: UTF8.self
-            )
+            value: ["languageCode": languageCode]
         )
     }
     
     /// Returns the current captions track.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     func getCaptionsTrack() async throws(APIError) -> CaptionsTrack {
         try await self.getModuleOption(
             module: .captions,
@@ -70,6 +52,7 @@ public extension YouTubePlayer {
     }
     
     /// Returns the captions tracks.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     func getCaptionsTracks() async throws(APIError) -> [CaptionsTrack] {
         try await self.getModuleOption(
             module: .captions,
@@ -82,6 +65,7 @@ public extension YouTubePlayer {
     }
     
     /// Returns the captions translation languges.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     func getCaptionsTranslationLanguages() async throws(APIError) -> [CaptionsTranslationLanguage] {
         try await self.getModuleOption(
             module: .captions,

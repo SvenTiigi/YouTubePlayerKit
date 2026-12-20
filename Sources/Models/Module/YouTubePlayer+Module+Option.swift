@@ -90,12 +90,15 @@ public extension YouTubePlayer.Module.Option {
     static let reload: Self = "reload"
     
     /// The captions module track option.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     static let track: Self = "track"
     
     /// The captions module tracklist option.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     static let tracklist: Self = "tracklist"
     
     /// The captions module translation languages option.
+    /// - Warning: Experimental. This uses undocumented YouTube behavior and may change or stop working without notice.
     static let translationLanguages: Self = "translationLanguages"
     
 }

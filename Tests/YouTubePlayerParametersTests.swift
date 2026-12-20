@@ -7,6 +7,23 @@ import Testing
 struct YouTubePlayerParametersTests {
 
     @Test(
+        "Related-video restrictions invert YouTube's rel bit in both decoding paths",
+        arguments: [(0, true), (1, false)]
+    )
+    func decodesRelatedVideoRestriction(
+        bit: Int,
+        isRestricted: Bool
+    ) throws {
+        let decoded = try JSONDecoder().decode(
+            YouTubePlayer.Parameters.self,
+            from: Data("{\"rel\":\(bit)}".utf8)
+        )
+        let parsed = try #require(YouTubePlayer.Parameters(urlString: "https://youtube.com/watch?v=video&rel=\(bit)"))
+        #expect(decoded.restrictRelatedVideosToSameChannel == isRestricted)
+        #expect(parsed.restrictRelatedVideosToSameChannel == isRestricted)
+    }
+
+    @Test(
         "Boolean parameters accept the supported JSON representations",
         arguments: [
             ("true", true),
@@ -94,7 +111,7 @@ struct YouTubePlayerParametersTests {
         )
         #expect(parameters.autoPlay == nil)
         #expect(parameters.startTime == nil)
-        #expect(parameters.originURL == nil)
+        #expect(parameters.originURL == YouTubePlayer.Parameters.defaultOriginURL)
     }
 
 }
