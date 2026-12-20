@@ -178,7 +178,9 @@ public extension YouTubePlayer.HTMLBuilder {
             let eventNamesJSON = try Self.javaScriptString(eventNames)
             let playerVariableName = try Self.javaScriptString(htmlBuilder.youTubePlayerJavaScriptVariableName)
             let playerOptionsJSON = try Self.javaScriptString(jsonEncodedPlayerOptionsString)
-            let documentID = try Self.javaScriptString(htmlBuilder.documentID?.uuidString)
+            let documentField = try htmlBuilder.documentID.map { id in
+                "documentID: \(try Self.javaScriptString(id.uuidString)),"
+            } ?? ""
             return """
             <!DOCTYPE html>
             <html>
@@ -257,7 +259,7 @@ public extension YouTubePlayer.HTMLBuilder {
                     function sendYouTubePlayerEvent(eventName, event) {
                         window.webkit.messageHandlers[\(messageHandlerName)].postMessage(
                             {
-                                documentID: \(documentID),
+                                \(documentField)
                                 \(YouTubePlayer.Event.CodingKeys.name.stringValue): eventName,
                                 \(YouTubePlayer.Event.CodingKeys.data.stringValue): (event == null || event.data == null) ? null : (typeof event.data === 'object' ? JSON.stringify(event.data) : String(event.data))
                             }

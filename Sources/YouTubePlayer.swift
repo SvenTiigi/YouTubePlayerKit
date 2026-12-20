@@ -237,10 +237,16 @@ extension YouTubePlayer {
     func update(
         state: State
     ) {
-        guard self.state != state else {
+        let previousState = self.state
+        guard previousState != state else {
             return
         }
+        let documentID = self.loadedWebView?.documentID
         self.objectWillChange.send()
+        // Observers can synchronously reload or publish a newer state.
+        guard self.loadedWebView?.documentID == documentID, self.state == previousState else {
+            return
+        }
         self.stateSubject.send(state)
     }
 
@@ -249,10 +255,16 @@ extension YouTubePlayer {
     func update(
         playbackState: PlaybackState?
     ) {
-        guard self.playbackState != playbackState else {
+        let previousState = self.playbackState
+        guard previousState != playbackState else {
             return
         }
+        let documentID = self.loadedWebView?.documentID
         self.objectWillChange.send()
+        // Observers can synchronously reload or publish a newer state.
+        guard self.loadedWebView?.documentID == documentID, self.playbackState == previousState else {
+            return
+        }
         self.playbackStateSubject.send(playbackState)
     }
 
@@ -364,13 +376,16 @@ private extension YouTubePlayer {
                 // Otherwise return out of function
                 return
             }
+            let documentID = self.loadedWebView?.documentID
             // Check if playback state is not equal to unstarted which mostly is an error
             // and the state is currently set to error
             if playbackState != .unstarted, case .error = self.state {
                 // Send ready state as the player has recovered from an error
                 self.update(state: .ready)
             }
-            // Send PlaybackState
+            guard self.loadedWebView?.documentID == documentID else {
+                return
+            }
             self.update(playbackState: playbackState)
         case .reloadRequired:
             // Replacing a failed document must not retain an offline player awaiting onReady.

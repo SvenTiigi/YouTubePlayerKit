@@ -373,6 +373,21 @@ extension YouTubePlayerWebKitTests.PublisherTests {
         #expect(values == [expectedValue])
     }
 
+    @Test("Duration refreshes when metadata becomes available at playback start")
+    func refreshesDurationOnPlayback() async throws {
+        let fixture = YouTubePlayerTestFixture()
+        try await fixture.waitUntilReady()
+        try await fixture.setResult(0, for: "getDuration")
+        var durations: [Double] = []
+        let subscription = fixture.player.durationPublisher.sink { durations.append($0.value) }
+        defer { subscription.cancel() }
+        try await self.waitUntil { durations == [0] }
+        try await fixture.setResult(120, for: "getDuration")
+        try await fixture.emit(name: .stateChange, data: 1)
+        try await self.waitUntil { durations.count == 2 }
+        #expect(durations == [0, 120])
+    }
+
     @Test("Duration and metadata publishers query initially and only refresh for their matching events")
     func refreshesAsyncPublisherValues() async throws {
         let fixture = YouTubePlayerTestFixture()
@@ -393,7 +408,6 @@ extension YouTubePlayerWebKitTests.PublisherTests {
         try await fixture.setResult(240.5, for: "getDuration")
         try await fixture.setResult(["video_id": "second", "title": "Updated"], for: "getVideoData")
         try await fixture.emit(name: .stateChange, data: 1)
-        try await fixture.emit(name: .apiChange)
         try await fixture.emit(name: .videoDataChange)
         try await self.waitUntil { durations.count == 2 && metadata.count == 2 }
         #expect(durations.last == .init(value: 240.5, unit: .seconds))
@@ -426,7 +440,7 @@ extension YouTubePlayerWebKitTests.PublisherTests {
         #expect(durations.isEmpty && metadata.isEmpty && rates.isEmpty)
         try await fixture.setError(nil, for: "getDuration")
         try await fixture.setError(nil, for: "getVideoData")
-        try await fixture.emit(name: .apiChange)
+        try await fixture.emit(name: .stateChange, data: 5)
         try await fixture.emit(name: .videoDataChange)
         try await fixture.emit(name: .playbackRateChange, data: 1.5)
         try await self.waitUntil { durations.count == 1 && metadata.count == 1 && rates.count == 1 }

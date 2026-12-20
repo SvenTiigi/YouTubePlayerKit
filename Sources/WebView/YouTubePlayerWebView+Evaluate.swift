@@ -8,9 +8,11 @@ extension YouTubePlayerWebView {
     /// - Parameters:
     ///   - javaScript: The JavaScript that should be evaluated.
     ///   - converter: The JavaScript response converter.
+    ///   - awaitingPromise: Whether WebKit should wait for the script's returned promise.
     func evaluate<Response>(
         javaScript: YouTubePlayer.JavaScript,
-        converter: YouTubePlayer.JavaScriptEvaluationResponseConverter<Response>
+        converter: YouTubePlayer.JavaScriptEvaluationResponseConverter<Response>,
+        awaitingPromise: Bool = false
     ) async throws(YouTubePlayer.APIError) -> Response {
         // Verify YouTube player is available
         guard let player = self.player else {
@@ -83,7 +85,23 @@ extension YouTubePlayerWebView {
         do {
             // Try to evaluate the JavaScript
             javaScriptResponse = try await Self.javaScriptResponse { completion in
-                self.evaluateJavaScript(javaScriptContent, completionHandler: completion)
+                if awaitingPromise {
+                    self.callAsyncJavaScript(
+                        "return \(javaScriptContent)",
+                        arguments: [:],
+                        in: nil,
+                        in: .page
+                    ) { result in
+                        switch result {
+                        case .success(let value):
+                            completion(value, nil)
+                        case .failure(let error):
+                            completion(nil, error)
+                        }
+                    }
+                } else {
+                    self.evaluateJavaScript(javaScriptContent, completionHandler: completion)
+                }
             }
             guard self.documentID == documentID else {
                 throw CancellationError()

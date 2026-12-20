@@ -91,9 +91,44 @@ extension YouTubePlayerWebKitTests.CommandTests {
 
     @Test("Full screen requests return false when there is no iframe")
     func handlesMissingIframe() async throws {
-        let fixture = YouTubePlayerTestFixture()
+        let fixture = YouTubePlayerTestFixture(fullscreenMode: .web)
         try await fixture.waitUntilReady()
         #expect(try await fixture.player.requestWebFullscreen() == false)
+    }
+
+    @Test("Fullscreen reports a browser rejection")
+    func reportsRejectedFullscreenRequest() async throws {
+        let fixture = YouTubePlayerTestFixture(fullscreenMode: .web)
+        try await fixture.waitUntilReady()
+        try await fixture.evaluate(
+            """
+            const frame = document.createElement('iframe');
+            frame.requestFullscreen = () => Promise.reject(new Error('Fullscreen denied'));
+            document.body.append(frame);
+            """
+        )
+        await #expect(throws: YouTubePlayer.APIError.self) {
+            _ = try await fixture.player.requestWebFullscreen()
+        }
+    }
+
+    @Test("Fullscreen waits for a successful browser reply")
+    func waitsForFullscreenReply() async throws {
+        let fixture = YouTubePlayerTestFixture(fullscreenMode: .web)
+        try await fixture.waitUntilReady()
+        try await fixture.evaluate(
+            """
+            const frame = document.createElement('iframe');
+            window.fullscreenAccepted = false;
+            frame.requestFullscreen = () => new Promise(resolve => setTimeout(() => {
+                window.fullscreenAccepted = true;
+                resolve();
+            }, 50));
+            document.body.append(frame);
+            """
+        )
+        #expect(try await fixture.player.requestWebFullscreen())
+        #expect(try await fixture.value(for: "window.fullscreenAccepted", as: Bool.self))
     }
 
     @Test("Relative seeking combines the current time with the requested duration")

@@ -19,15 +19,18 @@ final class YouTubePlayerTestFixture {
     /// - Parameters:
     ///   - source: The initial player source.
     ///   - automaticallyReady: Whether each document emits the ready callback automatically.
+    ///   - fullscreenMode: The fullscreen mode used by the player.
     ///   - openURLAction: The action used when navigation requests an external URL.
     init(
         source: YouTubePlayer.Source? = nil,
         automaticallyReady: Bool = true,
+        fullscreenMode: YouTubePlayer.FullscreenMode = .preferred,
         openURLAction: YouTubePlayer.OpenURLAction = .default
     ) {
         self.player = YouTubePlayer(
             source: source,
             configuration: .init(
+                fullscreenMode: fullscreenMode,
                 useNonPersistentWebsiteDataStore: true,
                 htmlBuilder: .init(
                     htmlProvider: { builder, options in

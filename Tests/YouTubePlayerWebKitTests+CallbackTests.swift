@@ -180,6 +180,16 @@ extension YouTubePlayerWebKitTests.CallbackTests {
         #expect(fixture.events.first?.data?.value == "main-frame")
     }
 
+    @Test("HTML generated independently of the WebView can deliver ready")
+    func acceptsStandaloneHTMLCallbacks() async throws {
+        let fixture = CallbackFixture(usesStandaloneBuilder: true)
+        try await fixture.waitForPage()
+        try await fixture.evaluate("sendYouTubePlayerEvent('onReady');")
+        try await fixture.waitForEvents(count: 1)
+        #expect(fixture.events.map(\.name) == [.ready])
+        #expect(fixture.player.state == .ready)
+    }
+
     @Test("Delivers callbacks after replacing the document")
     func deliversCallbacksAfterReload() async throws {
         let fixture = CallbackFixture()
@@ -350,11 +360,13 @@ private final class CallbackFixture {
     ///   - handlerName: The name registered in WebKit and embedded in the HTML.
     ///   - additionalEventNames: Future event names registered with the IFrame API.
     ///   - excludedEventNames: Events omitted from the IFrame API subscriptions.
+    ///   - usesStandaloneBuilder: Whether to render HTML without a WebView document identifier.
     init(
         variableName: String = "youtubePlayer",
         handlerName: String = "youtubePlayerScriptMessageHandler",
         additionalEventNames: Set<YouTubePlayer.Event.Name> = .init(),
-        excludedEventNames: Set<YouTubePlayer.Event.Name> = .init()
+        excludedEventNames: Set<YouTubePlayer.Event.Name> = .init(),
+        usesStandaloneBuilder: Bool = false
     ) {
         self.player = YouTubePlayer(
             configuration: .init(
@@ -364,9 +376,10 @@ private final class CallbackFixture {
                     youTubePlayerScriptMessageHandlerName: handlerName,
                     additionalEventNames: additionalEventNames,
                     htmlProvider: { builder, options in
-                        try YouTubePlayer.HTMLBuilder.defaultHTMLProvider(
+                        let template = usesStandaloneBuilder ? YouTubePlayer.HTMLBuilder() : builder
+                        return try YouTubePlayer.HTMLBuilder.defaultHTMLProvider(
                             excludedEventNames: excludedEventNames
-                        )(builder, options)
+                        )(template, options)
                             .replacingOccurrences(
                                 of: builder.youTubePlayerIframeAPISourceURL.absoluteString,
                                 with: "data:text/javascript,void(0)"

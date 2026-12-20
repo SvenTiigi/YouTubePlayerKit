@@ -111,6 +111,29 @@ extension YouTubePlayerWebKitTests.LifecycleTests {
         #expect(try await fixture.value(for: "testPlayerOptions.videoId", as: String.self) == "first")
     }
 
+    @Test("A parameter change from an observer cannot mark the replacement document ready")
+    func preservesIdleStateDuringReentrantReload() async throws {
+        let fixture = YouTubePlayerTestFixture(automaticallyReady: false)
+        try await fixture.waitForPage()
+        let previousDocumentID = fixture.player.webView.documentID
+        var changedParameters = false
+        let observation = fixture.player.objectWillChange.sink {
+            guard !changedParameters else {
+                return
+            }
+            changedParameters = true
+            fixture.player.parameters.showControls = false
+        }
+        defer { observation.cancel() }
+        try await fixture.emit(name: .ready)
+        try await self.waitUntil { changedParameters }
+        try await fixture.waitForPage()
+        #expect(fixture.player.webView.documentID != previousDocumentID)
+        #expect(fixture.player.state == .idle)
+        try await fixture.emit(name: .ready)
+        try await fixture.waitUntilReady()
+    }
+
     @Test("Parameter changes reset readiness and playback before accepting new commands")
     func resetsStateWhenParametersChange() async throws {
         let fixture = YouTubePlayerTestFixture(automaticallyReady: false)

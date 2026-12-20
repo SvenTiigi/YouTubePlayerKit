@@ -268,10 +268,11 @@ public extension YouTubePlayer {
         guard seconds.isFinite else {
             throw .init(reason: "The seek time must be finite.")
         }
+        let target = max(0, seconds)
         try await self.evaluate(
             javaScript: """
-            \(.youTubePlayer).seekTo(\(max(0, seconds)), \(allowSeekAhead));
-            document.youTubePlayerResume?.reset();
+            \(.youTubePlayer).seekTo(\(target), \(allowSeekAhead));
+            document.youTubePlayerResume?.didSeek(\(target));
             """
         )
     }
@@ -342,26 +343,28 @@ public extension YouTubePlayer {
     
     /// Requests web fullscreen mode, applicable only if `configuration.fullscreenMode` is set to `.web`.
     /// - Important: This function only executes if the configuration's ``YouTubePlayer/FullscreenMode`` of the ``YouTubePlayer/Configuration`` is set to `.web`.
-    /// - Returns: A boolean value indicating whether the fullscreen request was successful:
-    /// `true` if fullscreen mode was successfully requested.
-    /// `false` if either the configuration doesn't allow web fullscreen or if the fullscreen API is not available
+    /// - Returns: `true` if the browser accepted the request, or `false` if web fullscreen
+    ///   is disabled or unavailable. Older synchronous APIs report successful dispatch.
+    /// - Throws: An API error when JavaScript throws or the browser rejects the request.
     func requestWebFullscreen() async throws(APIError) -> Bool {
         guard self.configuration.fullscreenMode == .web else {
             return false
         }
-        return try await self.evaluate(
+        return try await self.webView.evaluate(
             javaScript: .init(
                 """
-                const iframe = document.querySelector('iframe');
-                const request = iframe?.requestFullscreen || iframe?.webkitRequestFullscreen ||
-                    iframe?.requestFullScreen || iframe?.webkitRequestFullScreen;
-                if (typeof request !== 'function') return false;
-                request.call(iframe);
-                return true;
+                (async () => {
+                    const iframe = document.querySelector('iframe');
+                    const request = iframe?.requestFullscreen || iframe?.webkitRequestFullscreen ||
+                        iframe?.requestFullScreen || iframe?.webkitRequestFullScreen;
+                    if (typeof request !== 'function') return false;
+                    await request.call(iframe);
+                    return true;
+                })();
                 """
-            )
-            .asImmediatelyInvokedFunctionExpression(),
-            converter: .typeCast()
+            ),
+            converter: .typeCast(),
+            awaitingPromise: true
         )
     }
     
@@ -531,14 +534,22 @@ public extension YouTubePlayer {
         )
     }
     
-    /// A Publisher that emits the duration in seconds of the currently playing video.
+    /// Emits the video duration at readiness and when playback starts or a video is cued.
+    /// YouTube may report zero until the video's metadata is available.
     var durationPublisher: some Publisher<Measurement<UnitDuration>, Never> {
         self.statePublisher
             .filter(\.isReady)
             .map { _ in }
             .merge(
                 with: self.eventPublisher
-                    .filter { $0.name == .apiChange }
+                    .filter { event in
+                        guard event.name == .stateChange,
+                              let value = event.data?.value(as: Int.self) else {
+                            return false
+                        }
+                        let state = PlaybackState(value: value)
+                        return state == .playing || state == .cued
+                    }
                     .map { _ in }
             )
             .receive(on: DispatchQueue.main)
@@ -551,6 +562,7 @@ public extension YouTubePlayer {
                 }
                 .eraseToAnyPublisher()
             }
+            .removeDuplicates()
             .share()
     }
     

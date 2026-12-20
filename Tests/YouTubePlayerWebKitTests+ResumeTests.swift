@@ -67,6 +67,29 @@ extension YouTubePlayerWebKitTests.ResumeTests {
         ]))
     }
 
+    @Test("Seeking a paused video preserves the new position when the video is cued again")
+    func resumesAfterPausedSeek() async throws {
+        let fixture = YouTubePlayerTestFixture(source: .video(id: "first"))
+        try await fixture.waitUntilReady()
+        try await fixture.player.cue(
+            source: .video(id: "first"),
+            endTime: .init(value: 40, unit: .seconds)
+        )
+        try await fixture.evaluate(
+            """
+            testPlayerOptions.events.onStateChange({target: youtubePlayer, data: 1});
+            testPlayerOptions.events.onStateChange({target: youtubePlayer, data: 2});
+            """
+        )
+        try await fixture.player.seek(to: .init(value: 45, unit: .seconds))
+        try await fixture.setResult(0, for: "getCurrentTime")
+        try await fixture.clearCalls()
+        try await fixture.evaluate("testPlayerOptions.events.onStateChange({target: youtubePlayer, data: 5});")
+        #expect(try await fixture.calls().last == .init(name: "cueVideoById", arguments: [
+            .object(["videoId": .string("first"), "startSeconds": .number(45)])
+        ]))
+    }
+
     @Test(
         "An intentional change discards the previous resume position",
         arguments: ["stop", "cue", "load", "seek", "ended", "error", "differentVideo", "playlist"]

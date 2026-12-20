@@ -30,6 +30,11 @@ extension YouTubePlayer.HTMLBuilder {
         return {
             reset,
             capture,
+            didSeek(seconds) {
+                // A seek overrides the cue's end and invalidates the previous position.
+                endSeconds = undefined;
+                if (active) position = seconds;
+            },
             select(source) {
                 reset();
                 videoId = source.videoId;

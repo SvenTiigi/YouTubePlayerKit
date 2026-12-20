@@ -218,9 +218,17 @@ extension YouTubePlayerWebView {
                 reason: "YouTubePlayer deallocated"
             )
         }
-        self.documentID = UUID()
+        let documentID = UUID()
+        self.documentID = documentID
+        self.documentNavigation = nil
         player.update(state: .idle)
+        guard self.documentID == documentID else {
+            return
+        }
         player.update(playbackState: nil)
+        guard self.documentID == documentID else {
+            return
+        }
         // Declare HTML string
         let htmlString: String
         do {
@@ -236,7 +244,7 @@ extension YouTubePlayerWebView {
             )
             // Try to build HTML string.
             var htmlBuilder = player.configuration.htmlBuilder
-            htmlBuilder.documentID = self.documentID
+            htmlBuilder.documentID = documentID
             htmlString = try htmlBuilder(
                 jsonEncodedPlayerOptionsString: jsonEncodedPlayerOptionsString
             )
@@ -258,7 +266,9 @@ extension YouTubePlayerWebView {
             )
             throw error
         }
-        // Load HTML string
+        guard self.documentID == documentID else {
+            return
+        }
         self.documentNavigation = self.loadHTMLString(
             htmlString,
             baseURL: player.parameters.originURL
