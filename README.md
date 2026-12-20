@@ -66,11 +66,13 @@ Check out the example application to see YouTubePlayerKit in action. Simply open
 
 ## Installation
 
+Upgrading from 2.x? See the [3.0 migration guide](MIGRATION.md) for changes to events, custom HTML, SwiftUI layout and player identity.
+
 To integrate using Apple's [Swift Package Manager](https://swift.org/package-manager/), add the following as a dependency to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/SvenTiigi/YouTubePlayerKit.git", from: "2.0.0")
+    .package(url: "https://github.com/SvenTiigi/YouTubePlayerKit.git", from: "3.0.0")
 ]
 ```
 
@@ -110,7 +112,7 @@ import YouTubePlayerKit
 
 struct ContentView: View {
 
-    let youTubePlayer: YouTubePlayer = "https://youtube.com/watch?v=psL_5RIBqnY"
+    @StateObject private var youTubePlayer: YouTubePlayer = "https://youtube.com/watch?v=psL_5RIBqnY"
 
     var body: some View {
         YouTubePlayerView(self.youTubePlayer) { state in
@@ -120,12 +122,10 @@ struct ContentView: View {
                 ProgressView()
             case .ready:
                 EmptyView()
-            case .error(let error):
-                ContentUnavailableView(
-                    "Error",
-                    systemImage: "exclamationmark.triangle.fill",
-                    description: Text("YouTube player couldn't be loaded")
-                )
+            case .error:
+                Button("Retry") {
+                    Task { try? await self.youTubePlayer.reload() }
+                }
             }
         }
         // Optionally react to specific updates such as the fullscreen state
@@ -142,7 +142,7 @@ struct ContentView: View {
 ```
 
 > [!TIP]
-> You can optionally mark the YouTubePlayer with `@StateObject` or `@ObservedObject` to automatically update your view whenever the source, parameters, logging setting, readiness, or playback state changes.
+> Keep the same player instance across navigation to preserve playback. Use `@StateObject` when the view owns it or pass a player owned by a parent view. If the screen itself is recreated, keep the player in the parent.
 
 When using `UIKit` or `AppKit` you can make use of the [`YouTubePlayerViewController`](https://github.com/SvenTiigi/YouTubePlayerKit/blob/main/Sources/UI/ViewController/YouTubePlayerViewController.swift) or [`YouTubePlayerHostingView`](https://github.com/SvenTiigi/YouTubePlayerKit/blob/main/Sources/UI/HostingView/YouTubePlayerHostingView.swift).
 
@@ -197,7 +197,7 @@ let youTubePlayer = YouTubePlayer(
 ```
 
 To differentiate between parameters and configuration, understand that parameters control the behavior and style of the YouTube player, while the configuration is linked to the underlying web view.
-You cannot modify the configuration after instantiation; however, it is possible to update the parameters, as shown below:
+The configuration is fixed at initialization. You can update parameters at runtime.
 
 ```swift
 youTubePlayer.parameters.showControls = false
@@ -243,6 +243,21 @@ The majority of the APIs are `async` and `throwable` functions.
 // Pauses the currently playing video
 try await youTubePlayer.pause()
 ```
+
+With a single video, the default HTML provider remembers the last position in the current document. If an interruption returns that same video to `.cued`, the provider prepares it at that position. The next play action stays with the user. An explicit stop, new source, reload or completed video clears the position. For a new player instance, persist the time in the app and pass it to `cue(source:startTime:)`.
+
+To start muted, initialize with `autoPlay: false`, then call `try await youTubePlayer.mute()` before `try await youTubePlayer.play()`. The browser can still block playback. Observe `autoplayBlockedPublisher` to offer a manual play action.
+
+YouTube's [seekTo](https://developers.google.com/youtube/iframe_api_reference#seekTo) can start playback on a cued video. To prepare a start position without playing, use the following call.
+
+```swift
+try await youTubePlayer.cue(
+    source: .video(id: "psL_5RIBqnY"),
+    startTime: .init(value: 90, unit: .seconds)
+)
+```
+
+A successful command means that WebKit executed the request. Observe `playbackStatePublisher` for the resulting YouTube state.
 
 > [!TIP]
 > Please see the [documentation](https://sventiigi.github.io/YouTubePlayerKit/documentation/youtubeplayerkit/youtubeplayer) for a full overview of the available APIs.
@@ -306,7 +321,7 @@ try await youTubePlayer.getVideoThumbnailImage(resolution: .maximum)
 
 ## Logging
 
-If you wish to gain more insights into the underlying communication of the YouTube Player iFrame JavaScript API, you can enable the logging of a player via the `isLogginEnabled` parameter.
+If you wish to gain more insights into the underlying communication of the YouTube Player iFrame JavaScript API, you can enable the logging of a player via the `isLoggingEnabled` parameter.
 
 The [`YouTubePlayer`](https://github.com/SvenTiigi/YouTubePlayerKit/blob/main/Sources/YouTubePlayer.swift) utilizes the [unified logging system (OSLog)](https://developer.apple.com/documentation/os/logging) to log information about the player options, JavaScript events and evaluations.
 
@@ -354,7 +369,7 @@ To run [custom JavaScript](https://github.com/SvenTiigi/YouTubePlayerKit/blob/ma
 
 ```swift
 try await youTubePlayer.evaluate(
-    javaScript: "\(.youTubePlayer).play()"
+    javaScript: "\(.youTubePlayer).playVideo()"
 )
 ```
 
@@ -386,12 +401,19 @@ let youTubePlayer = YouTubePlayer(
             additionalEventNames: [],
             youTubePlayerIframeAPISourceURL: .init(string: "https://www.youtube.com/iframe_api")!,
             htmlProvider: { htmlBuilder, jsonEncodedYouTubePlayerOptions in
-                // TODO: Return custom HTML string
+                try YouTubePlayer.HTMLBuilder.defaultHTMLProvider()(
+                    htmlBuilder,
+                    jsonEncodedYouTubePlayerOptions
+                )
             }
         )
     )
 )
 ```
+
+## Testing
+
+Run `swift test` on macOS for the network-independent suite. The WebKit tests load the production HTML with a local IFrame API stand-in. To also check the public API without autoplay, run `YOUTUBEPLAYERKIT_LIVE_TESTS=1 swift test`. This optional test contacts YouTube using a nonpersistent data store.
 
 ## Credits
 

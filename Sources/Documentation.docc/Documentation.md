@@ -41,6 +41,12 @@ Integrating apps must keep the player visible, unobscured, and at least 200 × 2
 
 Undocumented YouTube extensions are marked experimental and can stop working independently of a package update.
 
+## Playback and recovery
+
+Keep a single ``YouTubePlayer`` instance across navigation. The default HTML provider can restore a single video's last known position when the same document unexpectedly returns to the cued state. It does not start playback automatically or persist positions across reloads.
+
+Use ``YouTubePlayer/cue(source:startTime:endTime:index:)`` to prepare a start time without playback. Observe ``YouTubePlayer/playbackStatePublisher`` for the resulting state. Use ``YouTubePlayer/reload()`` to retry a failed document when connectivity returns.
+
 ## Topics
 
 ### Creating a YouTubePlayer
